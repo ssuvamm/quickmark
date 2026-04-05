@@ -1,13 +1,8 @@
 "use client";
 
-import { useState } from "react";
-import {
-  useAppStore,
-  type Status,
-  getHistoryForDateFromState,
-  getDatesWithRecordsFromState,
-  getWeeklySummaryFromState,
-} from "@/lib/store";
+import { useState, useMemo } from "react";
+import { useQuery } from "convex/react";
+import { api } from "../../convex/_generated/api";
 import { cn } from "@/lib/utils";
 import {
   ChevronLeft,
@@ -18,8 +13,10 @@ import {
   X,
   Clock,
 } from "lucide-react";
-import { format } from "date-fns";
+import { format, subDays } from "date-fns";
 import { toast } from "sonner";
+
+type Status = "present" | "absent" | "late";
 
 const statusConfig: Record<
   Status,
@@ -53,11 +50,36 @@ function StatusBadge({ status }: { status: Status }) {
   );
 }
 
-function WeeklySummary({ dateKey }: { dateKey: string }) {
-  const members = useAppStore((s) => s.members);
-  const records = useAppStore((s) => s.records);
-  const summary = getWeeklySummaryFromState({ members, records }, dateKey);
-  const pct = summary.total > 0 ? Math.round((summary.present / summary.total) * 100) : 0;
+function WeeklySummary({
+  selectedDate,
+  members,
+  allAttendance,
+}: {
+  selectedDate: string;
+  members: any[];
+  allAttendance: any[];
+}) {
+  const memberIds = new Set(members.map((m) => m._id));
+  const date = new Date(selectedDate + "T12:00:00");
+
+  let present = 0;
+  let absent = 0;
+  let late = 0;
+  let total = 0;
+
+  for (let i = 0; i < 7; i++) {
+    const dk = format(subDays(date, i), "yyyy-MM-dd");
+    for (const rec of allAttendance) {
+      if (rec.date === dk && memberIds.has(rec.memberId)) {
+        total++;
+        if (rec.status === "present") present++;
+        else if (rec.status === "absent") absent++;
+        else if (rec.status === "late") late++;
+      }
+    }
+  }
+
+  const pct = total > 0 ? Math.round((present / total) * 100) : 0;
 
   return (
     <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
@@ -66,15 +88,15 @@ function WeeklySummary({ dateKey }: { dateKey: string }) {
         <p className="text-xs text-muted-foreground">Attendance</p>
       </div>
       <div className="p-3 rounded-xl bg-card border border-border text-center">
-        <p className="text-2xl font-bold text-emerald-600 dark:text-emerald-400">{summary.present}</p>
+        <p className="text-2xl font-bold text-emerald-600 dark:text-emerald-400">{present}</p>
         <p className="text-xs text-muted-foreground">Present</p>
       </div>
       <div className="p-3 rounded-xl bg-card border border-border text-center">
-        <p className="text-2xl font-bold text-red-500 dark:text-red-400">{summary.absent}</p>
+        <p className="text-2xl font-bold text-red-500 dark:text-red-400">{absent}</p>
         <p className="text-xs text-muted-foreground">Absent</p>
       </div>
       <div className="p-3 rounded-xl bg-card border border-border text-center">
-        <p className="text-2xl font-bold text-amber-600 dark:text-amber-400">{summary.late}</p>
+        <p className="text-2xl font-bold text-amber-600 dark:text-amber-400">{late}</p>
         <p className="text-xs text-muted-foreground">Late</p>
       </div>
     </div>
@@ -82,16 +104,31 @@ function WeeklySummary({ dateKey }: { dateKey: string }) {
 }
 
 export function HistoryView() {
-  const members = useAppStore((s) => s.members);
-  const records = useAppStore((s) => s.records);
+  const members = useQuery(api.members.getMembers);
+  const allAttendance = useQuery(api.attendance.getAll);
 
-  const datesWithRecords = getDatesWithRecordsFromState({ records });
-  const dayHistory = getHistoryForDateFromState({ records }, selectedDate);
+  // Derive unique dates with records, sorted descending
+  const datesWithRecords = useMemo(() => {
+    if (!allAttendance) return [];
+    const dates = new Set(allAttendance.map((r) => r.date));
+    return Array.from(dates).sort().reverse();
+  }, [allAttendance]);
 
   const [selectedDate, setSelectedDate] = useState(() => {
-    const dates = datesWithRecords;
-    return dates[0] || format(new Date(), "yyyy-MM-dd");
+    return format(new Date(), "yyyy-MM-dd");
   });
+
+  // Get records for the selected date
+  const dayHistory = useMemo(() => {
+    if (!allAttendance) return new Map<string, Status>();
+    const map = new Map<string, Status>();
+    for (const rec of allAttendance) {
+      if (rec.date === selectedDate) {
+        map.set(rec.memberId, rec.status);
+      }
+    }
+    return map;
+  }, [allAttendance, selectedDate]);
 
   const displayDate = (() => {
     try {
@@ -116,7 +153,7 @@ export function HistoryView() {
   }
 
   function exportCSV() {
-    if (datesWithRecords.length === 0) {
+    if (!members || !allAttendance || datesWithRecords.length === 0) {
       toast.error("No data to export");
       return;
     }
@@ -124,7 +161,6 @@ export function HistoryView() {
     const sortedDates = [...datesWithRecords].sort();
     const header = ["Date", ...members.map((m) => m.name + (m.role ? ` (${m.role})` : ""))].join(",");
     const rows = sortedDates.map((d) => {
-      const dayRec = getHistoryForDateFromState({ records }, d);
       const dateLabel = (() => {
         try {
           return format(new Date(d + "T12:00:00"), "yyyy-MM-dd");
@@ -133,7 +169,10 @@ export function HistoryView() {
         }
       })();
       const cells = members.map((m) => {
-        const status = dayRec[m.id];
+        const rec = allAttendance.find(
+          (r) => r.date === d && r.memberId === m._id
+        );
+        const status = rec ? rec.status : null;
         return status ? status.charAt(0).toUpperCase() + status.slice(1) : "N/A";
       });
       return [dateLabel, ...cells].join(",");
@@ -154,13 +193,20 @@ export function HistoryView() {
   const hasPrev = currentIdx < datesWithRecords.length - 1;
   const hasNext = currentIdx > 0;
 
-  const historyEntries = members
-    .map((m) => {
-      const status = dayHistory[m.id];
-      if (!status) return null;
-      return { member: m, status };
-    })
-    .filter(Boolean) as { member: (typeof members)[0]; status: Status }[];
+  const historyEntries = useMemo(() => {
+    if (!members) return [];
+    return members
+      .map((m) => {
+        const status = dayHistory.get(m._id);
+        if (!status) return null;
+        return { member: m, status };
+      })
+      .filter(Boolean) as { member: (typeof members)[0]; status: Status }[];
+  }, [members, dayHistory]);
+
+  if (members === undefined || allAttendance === undefined) {
+    return null; // Loading handled by parent
+  }
 
   return (
     <div className="space-y-5">
@@ -182,7 +228,11 @@ export function HistoryView() {
       </div>
 
       {/* Weekly Summary */}
-      <WeeklySummary dateKey={selectedDate} />
+      <WeeklySummary
+        selectedDate={selectedDate}
+        members={members}
+        allAttendance={allAttendance}
+      />
 
       {/* Date Navigator */}
       <div className="flex items-center justify-between p-1.5 rounded-xl bg-card border border-border">
@@ -225,7 +275,7 @@ export function HistoryView() {
         <div className="space-y-2">
           {historyEntries.map(({ member, status }) => (
             <div
-              key={member.id}
+              key={member._id}
               className="flex items-center justify-between gap-3 p-3 rounded-2xl bg-card border border-border"
             >
               <div className="flex items-center gap-3 min-w-0">

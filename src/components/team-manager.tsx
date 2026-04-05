@@ -1,7 +1,8 @@
 "use client";
 
-import { useState, useEffect, useRef } from "react";
-import { useAppStore, type Member, getMemberSummaryFromState } from "@/lib/store";
+import { useState, useEffect, useRef, useMemo } from "react";
+import { useQuery, useMutation } from "convex/react";
+import { api } from "../../convex/_generated/api";
 import { cn } from "@/lib/utils";
 import { Plus, Pencil, Trash2, X, Check, UserPlus } from "lucide-react";
 import { toast } from "sonner";
@@ -10,14 +11,13 @@ function MemberRow({
   member,
   onEdit,
   onDelete,
+  memberSummary,
 }: {
-  member: Member;
-  onEdit: (m: Member) => void;
-  onDelete: (m: Member) => void;
+  member: { _id: any; name: string; role?: string };
+  onEdit: (m: typeof member) => void;
+  onDelete: (m: typeof member) => void;
+  memberSummary: { percentage: number };
 }) {
-  const records = useAppStore((s) => s.records);
-  const summary = getMemberSummaryFromState({ records }, member.id);
-
   return (
     <div className="flex items-center justify-between gap-3 p-3 rounded-2xl bg-card border border-border hover:border-primary/20 hover:shadow-sm transition-all duration-200 group">
       <div className="flex items-center gap-3 min-w-0 flex-1">
@@ -31,7 +31,7 @@ function MemberRow({
               <span className="text-xs text-muted-foreground">{member.role}</span>
             )}
             <span className="text-xs text-muted-foreground">
-              {summary.percentage}% attendance
+              {memberSummary.percentage}% attendance
             </span>
           </div>
         </div>
@@ -57,17 +57,49 @@ function MemberRow({
 }
 
 export function TeamManager() {
-  const members = useAppStore((s) => s.members);
-  const addMember = useAppStore((s) => s.addMember);
-  const updateMember = useAppStore((s) => s.updateMember);
-  const deleteMember = useAppStore((s) => s.deleteMember);
+  const members = useQuery(api.members.getMembers);
+  const allAttendance = useQuery(api.attendance.getAll);
+
+  const addMemberMutation = useMutation(api.members.addMember);
+  const updateMemberMutation = useMutation(api.members.updateMember);
+  const deleteMemberMutation = useMutation(api.members.deleteMember);
 
   const [showForm, setShowForm] = useState(false);
-  const [editingMember, setEditingMember] = useState<Member | null>(null);
+  const [editingMember, setEditingMember] = useState<{ _id: any; name: string; role?: string } | null>(null);
   const [name, setName] = useState("");
   const [role, setRole] = useState("");
-  const [deleteTarget, setDeleteTarget] = useState<Member | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<{ _id: any; name: string; role?: string } | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+
+  // Calculate member summaries from all attendance records
+  const memberSummaries = useMemo(() => {
+    if (!members || !allAttendance) return new Map<string, { present: number; absent: number; late: number; total: number; percentage: number }>();
+
+    const summaries = new Map<string, { present: number; absent: number; late: number; total: number; percentage: number }>();
+
+    // Initialize all members
+    for (const m of members) {
+      summaries.set(m._id, { present: 0, absent: 0, late: 0, total: 0, percentage: 0 });
+    }
+
+    // Tally attendance records
+    for (const rec of allAttendance) {
+      const summary = summaries.get(rec.memberId);
+      if (summary) {
+        summary.total++;
+        if (rec.status === "present") summary.present++;
+        else if (rec.status === "absent") summary.absent++;
+        else if (rec.status === "late") summary.late++;
+      }
+    }
+
+    // Calculate percentages
+    for (const [id, summary] of summaries) {
+      summary.percentage = summary.total > 0 ? Math.round((summary.present / summary.total) * 100) : 0;
+    }
+
+    return summaries;
+  }, [members, allAttendance]);
 
   useEffect(() => {
     if (showForm && inputRef.current) {
@@ -82,7 +114,7 @@ export function TeamManager() {
     setShowForm(true);
   }
 
-  function openEdit(m: Member) {
+  function openEdit(m: { _id: any; name: string; role?: string }) {
     setEditingMember(m);
     setName(m.name);
     setRole(m.role ?? "");
@@ -96,10 +128,10 @@ export function TeamManager() {
       return;
     }
     if (editingMember) {
-      updateMember(editingMember.id, trimmed, role.trim() || undefined);
+      updateMemberMutation({ id: editingMember._id, name: trimmed, role: role.trim() || undefined });
       toast.success(`${trimmed} updated`);
     } else {
-      addMember(trimmed, role.trim() || undefined);
+      addMemberMutation({ name: trimmed, role: role.trim() || undefined });
       toast.success(`${trimmed} added to team`);
     }
     setShowForm(false);
@@ -107,8 +139,8 @@ export function TeamManager() {
     setRole("");
   }
 
-  function handleDelete(m: Member) {
-    deleteMember(m.id);
+  function handleDelete(m: { _id: any; name: string }) {
+    deleteMemberMutation({ id: m._id });
     toast.success(`${m.name} removed`);
     setDeleteTarget(null);
   }
@@ -118,6 +150,10 @@ export function TeamManager() {
     setEditingMember(null);
     setName("");
     setRole("");
+  }
+
+  if (members === undefined) {
+    return null; // Loading handled by parent
   }
 
   return (
@@ -207,10 +243,11 @@ export function TeamManager() {
         <div className="space-y-2">
           {members.map((member) => (
             <MemberRow
-              key={member.id}
+              key={member._id}
               member={member}
               onEdit={openEdit}
               onDelete={setDeleteTarget}
+              memberSummary={memberSummaries.get(member._id) ?? { present: 0, absent: 0, late: 0, total: 0, percentage: 0 }}
             />
           ))}
         </div>

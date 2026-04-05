@@ -1,10 +1,13 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { useAppStore, type Status, getRecordFromState } from "@/lib/store";
+import { useQuery, useMutation } from "convex/react";
+import { api } from "../../convex/_generated/api";
 import { cn } from "@/lib/utils";
 import { Check, X, Clock, CheckCheck, Users } from "lucide-react";
-import { format, isToday } from "date-fns";
+import { format, isToday, subDays, addDays } from "date-fns";
+
+type Status = "present" | "absent" | "late";
 
 /* ─── Status Button ─── */
 function StatusButton({
@@ -67,17 +70,19 @@ function AttendanceRow({
   index,
   isFocused,
   onFocus,
+  statusForDate,
+  defaultStatus,
+  onMark,
 }: {
-  member: { id: string; name: string; role?: string };
+  member: { _id: any; name: string; role?: string };
   index: number;
   isFocused: boolean;
   onFocus: () => void;
+  statusForDate: Status | undefined;
+  defaultStatus: Status;
+  onMark: (memberId: any, status: Status) => void;
 }) {
-  // Proper selector: subscribes to records[selectedDate] correctly
-  const current = useAppStore((s) => s.records[s.selectedDate]?.[member.id]);
-  const setRecord = useAppStore((s) => s.setRecord);
-  const defaultStatus = useAppStore((s) => s.defaultStatus);
-  const status = current ?? defaultStatus;
+  const status = statusForDate ?? defaultStatus;
 
   return (
     <div
@@ -108,19 +113,19 @@ function AttendanceRow({
         <StatusButton
           status="present"
           current={status}
-          onSelect={() => setRecord(member.id, "present")}
+          onSelect={() => onMark(member._id, "present")}
           memberIndex={index}
         />
         <StatusButton
           status="absent"
           current={status}
-          onSelect={() => setRecord(member.id, "absent")}
+          onSelect={() => onMark(member._id, "absent")}
           memberIndex={index}
         />
         <StatusButton
           status="late"
           current={status}
-          onSelect={() => setRecord(member.id, "late")}
+          onSelect={() => onMark(member._id, "late")}
           memberIndex={index}
         />
       </div>
@@ -129,16 +134,26 @@ function AttendanceRow({
 }
 
 /* ─── Quick Summary Badge ─── */
-function QuickSummary() {
-  const members = useAppStore((s) => s.members);
-  const selectedDate = useAppStore((s) => s.selectedDate);
-  const dayRecords = useAppStore((s) => s.records[selectedDate] ?? {});
+function QuickSummary({
+  members,
+  selectedDate,
+  attendanceRecords,
+}: {
+  members: any[];
+  selectedDate: string;
+  attendanceRecords: any[];
+}) {
+  // Build lookup map
+  const lookup = new Map<string, Status>();
+  for (const rec of attendanceRecords) {
+    lookup.set(rec.memberId, rec.status);
+  }
 
   let present = 0;
   let absent = 0;
   let late = 0;
   for (const m of members) {
-    const s = dayRecords[m.id];
+    const s = lookup.get(m._id);
     if (s === "present") present++;
     else if (s === "absent") absent++;
     else if (s === "late") late++;
@@ -172,16 +187,26 @@ function QuickSummary() {
 
 /* ─── Main Attendance List ─── */
 export function AttendanceList() {
-  const members = useAppStore((s) => s.members);
-  const selectedDate = useAppStore((s) => s.selectedDate);
-  const markAllPresent = useAppStore((s) => s.markAllPresent);
-  const prevDay = useAppStore((s) => s.prevDay);
-  const nextDay = useAppStore((s) => s.nextDay);
-  const goToday = useAppStore((s) => s.goToday);
-  const defaultStatus = useAppStore((s) => s.defaultStatus);
-  const setDefaultStatus = useAppStore((s) => s.setDefaultStatus);
-
+  const members = useQuery(api.members.getMembers);
+  const [selectedDate, setSelectedDate] = useState(() =>
+    format(new Date(), "yyyy-MM-dd")
+  );
+  const attendanceRecords = useQuery(api.attendance.getByDate, {
+    date: selectedDate,
+  });
+  const [defaultStatus, setDefaultStatus] = useState<Status>("present");
   const [focusedIndex, setFocusedIndex] = useState(0);
+
+  const markMutation = useMutation(api.attendance.mark);
+  const markAllPresentMutation = useMutation(api.attendance.markAllPresent);
+
+  // Build status lookup map
+  const statusLookup = new Map<string, Status>();
+  if (attendanceRecords) {
+    for (const rec of attendanceRecords) {
+      statusLookup.set(rec.memberId, rec.status);
+    }
+  }
 
   const displayDate = (() => {
     try {
@@ -192,6 +217,35 @@ export function AttendanceList() {
     }
   })();
 
+  function prevDay() {
+    setSelectedDate(
+      format(subDays(new Date(selectedDate + "T12:00:00"), 1), "yyyy-MM-dd")
+    );
+  }
+
+  function nextDay() {
+    setSelectedDate(
+      format(addDays(new Date(selectedDate + "T12:00:00"), 1), "yyyy-MM-dd")
+    );
+  }
+
+  function goToday() {
+    setSelectedDate(format(new Date(), "yyyy-MM-dd"));
+  }
+
+  function handleMark(memberId: any, status: Status) {
+    markMutation({ memberId, date: selectedDate, status });
+  }
+
+  function handleMarkAllPresent() {
+    if (members && members.length > 0) {
+      markAllPresentMutation({
+        date: selectedDate,
+        memberIds: members.map((m) => m._id),
+      });
+    }
+  }
+
   // Keyboard shortcuts
   useEffect(() => {
     function handleKeyDown(e: KeyboardEvent) {
@@ -201,22 +255,24 @@ export function AttendanceList() {
       )
         return;
 
-      const member = members[focusedIndex];
+      const member = members?.[focusedIndex];
       if (!member) return;
 
       switch (e.key.toLowerCase()) {
         case "p":
-          useAppStore.getState().setRecord(member.id, "present");
+          handleMark(member._id, "present");
           break;
         case "a":
-          useAppStore.getState().setRecord(member.id, "absent");
+          handleMark(member._id, "absent");
           break;
         case "l":
-          useAppStore.getState().setRecord(member.id, "late");
+          handleMark(member._id, "late");
           break;
         case "arrowdown":
           e.preventDefault();
-          setFocusedIndex((i) => Math.min(i + 1, members.length - 1));
+          setFocusedIndex((i) =>
+            members ? Math.min(i + 1, members.length - 1) : i
+          );
           break;
         case "arrowup":
           e.preventDefault();
@@ -227,7 +283,11 @@ export function AttendanceList() {
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [focusedIndex, members]);
+  }, [focusedIndex, members, selectedDate]);
+
+  if (members === undefined) {
+    return null; // Loading handled by parent
+  }
 
   if (members.length === 0) {
     return (
@@ -255,7 +315,11 @@ export function AttendanceList() {
             </span>
           )}
         </div>
-        <QuickSummary />
+        <QuickSummary
+          members={members}
+          selectedDate={selectedDate}
+          attendanceRecords={attendanceRecords ?? []}
+        />
       </div>
 
       {/* Date Switcher */}
@@ -283,7 +347,7 @@ export function AttendanceList() {
       {/* Actions */}
       <div className="flex items-center justify-between gap-2">
         <button
-          onClick={markAllPresent}
+          onClick={handleMarkAllPresent}
           className="flex items-center gap-2 px-4 py-2 rounded-xl bg-primary text-primary-foreground text-sm font-medium hover:opacity-90 transition-all active:scale-[0.98] cursor-pointer shadow-sm shadow-primary/20"
         >
           <CheckCheck className="w-4 h-4" />
@@ -342,11 +406,14 @@ export function AttendanceList() {
       <div className="space-y-2">
         {members.map((member, index) => (
           <AttendanceRow
-            key={member.id}
+            key={member._id}
             member={member}
             index={index}
             isFocused={index === focusedIndex}
             onFocus={() => setFocusedIndex(index)}
+            statusForDate={statusLookup.get(member._id)}
+            defaultStatus={defaultStatus}
+            onMark={handleMark}
           />
         ))}
       </div>

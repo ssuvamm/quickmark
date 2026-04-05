@@ -1,6 +1,6 @@
 "use client";
 
-import { useAppStore, type Page } from "@/lib/store";
+import { useState } from "react";
 import { cn } from "@/lib/utils";
 import { AttendanceList } from "@/components/attendance-list";
 import { TeamManager } from "@/components/team-manager";
@@ -14,6 +14,10 @@ import {
   Loader2,
 } from "lucide-react";
 import { useTheme } from "next-themes";
+import { useQuery } from "convex/react";
+import { api } from "../../convex/_generated/api";
+
+type Page = "attendance" | "team" | "history";
 
 const tabs: { id: Page; label: string; icon: typeof ClipboardCheck }[] = [
   { id: "attendance", label: "Attendance", icon: ClipboardCheck },
@@ -22,13 +26,14 @@ const tabs: { id: Page; label: string; icon: typeof ClipboardCheck }[] = [
 ];
 
 export default function Home() {
-  const activePage = useAppStore((s) => s.activePage);
-  const setActivePage = useAppStore((s) => s.setActivePage);
-  const hydrated = useAppStore((s) => s._hydrated);
+  const [activePage, setActivePage] = useState<Page>("attendance");
   const { setTheme, theme } = useTheme();
 
-  // Show a loading skeleton until client has hydrated from localStorage
-  if (!hydrated) {
+  // Use Convex query to check if backend is connected
+  const members = useQuery(api.members.getMembers);
+
+  // Show a loading skeleton until Convex has connected
+  if (members === undefined) {
     return (
       <div className="min-h-screen flex flex-col items-center justify-center bg-background">
         <Loader2 className="w-6 h-6 animate-spin text-primary mb-3" />
