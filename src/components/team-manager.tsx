@@ -235,7 +235,7 @@ export function TeamManager() {
             <UserPlus className="w-8 h-8 text-muted-foreground" />
           </div>
           <h3 className="font-semibold text-lg mb-1">No team members</h3>
-          <p className="text-muted-foreground text-sm max-w-[260px]">
+          <p className="text-muted-foreground text-sm max-w-65">
             Add your first team member to get started with attendance tracking.
           </p>
         </div>

@@ -19,7 +19,7 @@ export const metadata: Metadata = {
   title: "QuickMark — Attendance in Seconds",
   description: "Minimal attendance tracking for small teams. Open, tap, done.",
   icons: {
-    icon: "https://z-cdn.chatglm.cn/z-ai/static/logo.svg",
+    icon: "/quickmark.png",
   },
 };
 

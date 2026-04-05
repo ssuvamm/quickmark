@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import { useState } from "react";
 import { cn } from "@/lib/utils";
 import { AttendanceList } from "@/components/attendance-list";
@@ -50,8 +51,14 @@ export default function Home() {
           {/* Brand Row */}
           <div className="flex items-center justify-between h-14">
             <div className="flex items-center gap-2">
-              <div className="w-8 h-8 rounded-xl bg-primary flex items-center justify-center">
-                <ClipboardCheck className="w-4 h-4 text-primary-foreground" />
+              <div className="w-10 h-10 rounded-xl overflow-hidden bg-card border border-border flex items-center justify-center">
+                <Image
+                  src="/quickmark.png"
+                  alt="QuickMark logo"
+                  width={28}
+                  height={28}
+                  className="object-contain"
+                />
               </div>
               <h1 className="font-bold text-lg tracking-tight">QuickMark</h1>
             </div>

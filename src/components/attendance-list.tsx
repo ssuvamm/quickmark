@@ -52,7 +52,7 @@ function StatusButton({
       onClick={() => onSelect(status)}
       aria-label={`${c.label} for member ${memberIndex + 1}. Keyboard shortcut: ${status === "present" ? "P" : status === "absent" ? "A" : "L"}`}
       className={cn(
-        "flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-sm font-medium transition-all duration-150 cursor-pointer select-none min-w-[72px]",
+        "flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-sm font-medium transition-all duration-150 cursor-pointer select-none min-w-18",
         "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
         "active:scale-95",
         isActive ? c.activeClass : c.baseClass
@@ -296,7 +296,7 @@ export function AttendanceList() {
           <Users className="w-8 h-8 text-muted-foreground" />
         </div>
         <h3 className="font-semibold text-lg mb-1">No team members yet</h3>
-        <p className="text-muted-foreground text-sm max-w-[240px]">
+        <p className="text-muted-foreground text-sm max-w-60">
           Add your team members first, then start marking attendance.
         </p>
       </div>
