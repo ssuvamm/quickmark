@@ -1,7 +1,7 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
-import { Status, useAppStore } from "@/lib/store";
+import { useState, useEffect } from "react";
+import { useAppStore, type Status, getRecordFromState } from "@/lib/store";
 import { cn } from "@/lib/utils";
 import { Check, X, Clock, CheckCheck, Users } from "lucide-react";
 import { format, isToday } from "date-fns";
@@ -73,7 +73,8 @@ function AttendanceRow({
   isFocused: boolean;
   onFocus: () => void;
 }) {
-  const current = useAppStore((s) => s.getRecord(member.id));
+  // Proper selector: subscribes to records[selectedDate] correctly
+  const current = useAppStore((s) => s.records[s.selectedDate]?.[member.id]);
   const setRecord = useAppStore((s) => s.setRecord);
   const defaultStatus = useAppStore((s) => s.defaultStatus);
   const status = current ?? defaultStatus;
@@ -131,13 +132,13 @@ function AttendanceRow({
 function QuickSummary() {
   const members = useAppStore((s) => s.members);
   const selectedDate = useAppStore((s) => s.selectedDate);
-  const records = useAppStore((s) => s.records[selectedDate] ?? {});
+  const dayRecords = useAppStore((s) => s.records[selectedDate] ?? {});
 
   let present = 0;
   let absent = 0;
   let late = 0;
   for (const m of members) {
-    const s = records[m.id];
+    const s = dayRecords[m.id];
     if (s === "present") present++;
     else if (s === "absent") absent++;
     else if (s === "late") late++;
@@ -357,4 +358,3 @@ export function AttendanceList() {
     </div>
   );
 }
-

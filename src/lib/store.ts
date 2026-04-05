@@ -22,6 +22,9 @@ export interface AttendanceData {
 }
 
 interface AppState extends AttendanceData {
+  // Hydration
+  _hydrated: boolean;
+
   // Navigation
   activePage: Page;
   setActivePage: (p: Page) => void;
@@ -42,22 +45,80 @@ interface AppState extends AttendanceData {
   // Attendance
   setRecord: (memberId: string, status: Status) => void;
   markAllPresent: () => void;
-  getRecord: (memberId: string) => Status | undefined;
-
-  // History helpers
-  getRecordForDate: (dateKey: string, memberId: string) => Status | undefined;
-  getHistoryForDate: (dateKey: string) => Record<string, Status>;
-  getDatesWithRecords: () => string[];
-  getWeeklySummary: (dateKey: string) => { present: number; absent: number; late: number; total: number };
-  getMemberSummary: (memberId: string) => { present: number; absent: number; late: number; total: number; percentage: number };
 
   // Default status
   setDefaultStatus: (s: Status) => void;
 }
 
-/* ─── Helpers ─── */
-const today = () => format(new Date(), "yyyy-MM-dd");
+/* ─── Pure helpers (no state dependency) ─── */
+export function getRecordFromState(
+  state: AttendanceData & { selectedDate: string },
+  memberId: string
+): Status | undefined {
+  return state.records[state.selectedDate]?.[memberId];
+}
 
+export function getHistoryForDateFromState(
+  state: AttendanceData,
+  dateKey: string
+): Record<string, Status> {
+  return state.records[dateKey] ?? {};
+}
+
+export function getDatesWithRecordsFromState(
+  state: AttendanceData
+): string[] {
+  return Object.keys(state.records)
+    .filter((d) => Object.keys(state.records[d]).length > 0)
+    .sort()
+    .reverse();
+}
+
+export function getWeeklySummaryFromState(
+  state: AttendanceData,
+  dateKey: string
+): { present: number; absent: number; late: number; total: number } {
+  const date = new Date(dateKey + "T12:00:00");
+  let present = 0;
+  let absent = 0;
+  let late = 0;
+  let total = 0;
+  for (let i = 0; i < 7; i++) {
+    const dk = format(subDays(date, i), "yyyy-MM-dd");
+    const dayRec = state.records[dk];
+    if (dayRec) {
+      for (const mid of Object.keys(dayRec)) {
+        if (state.members.find((m) => m.id === mid)) {
+          total++;
+          if (dayRec[mid] === "present") present++;
+          else if (dayRec[mid] === "absent") absent++;
+          else if (dayRec[mid] === "late") late++;
+        }
+      }
+    }
+  }
+  return { present, absent, late, total };
+}
+
+export function getMemberSummaryFromState(
+  state: AttendanceData,
+  memberId: string
+): { present: number; absent: number; late: number; total: number; percentage: number } {
+  let present = 0;
+  let absent = 0;
+  let late = 0;
+  for (const dateKey of Object.keys(state.records)) {
+    const st = state.records[dateKey][memberId];
+    if (st === "present") present++;
+    else if (st === "absent") absent++;
+    else if (st === "late") late++;
+  }
+  const total = present + absent + late;
+  const percentage = total > 0 ? Math.round((present / total) * 100) : 0;
+  return { present, absent, late, total, percentage };
+}
+
+/* ─── Seed data (deterministic, no Math.random) ─── */
 function seedMembers(): Member[] {
   return [
     { id: "m1", name: "Alex Chen", role: "Lead", order: 0 },
@@ -71,16 +132,23 @@ function seedMembers(): Member[] {
   ];
 }
 
+// Deterministic pseudo-random based on index (avoids Math.random hydration mismatch)
+function pseudoRandom(i: number): number {
+  return ((i * 9301 + 49297) % 233280) / 233280;
+}
+
 function seedRecords(members: Member[]): Record<string, Record<string, Status>> {
   const records: Record<string, Record<string, Status>> = {};
   for (let i = 0; i < 14; i++) {
     const d = format(subDays(new Date(), i), "yyyy-MM-dd");
     records[d] = {};
+    let idx = 0;
     for (const m of members) {
-      const r = Math.random();
+      const r = pseudoRandom(i * 100 + idx);
       if (r < 0.75) records[d][m.id] = "present";
       else if (r < 0.9) records[d][m.id] = "late";
       else records[d][m.id] = "absent";
+      idx++;
     }
   }
   return records;
@@ -89,11 +157,14 @@ function seedRecords(members: Member[]): Record<string, Record<string, Status>> 
 /* ─── Store ─── */
 export const useAppStore = create<AppState>()(
   persist(
-    (set, get) => {
+    (set) => {
       const initialMembers = seedMembers();
       const initialRecords = seedRecords(initialMembers);
 
       return {
+        // Hydration tracking
+        _hydrated: false,
+
         // Data
         members: initialMembers,
         records: initialRecords,
@@ -104,7 +175,7 @@ export const useAppStore = create<AppState>()(
         setActivePage: (p) => set({ activePage: p }),
 
         // Date
-        selectedDate: today(),
+        selectedDate: format(new Date(), "yyyy-MM-dd"),
         setSelectedDate: (d) => set({ selectedDate: d }),
         prevDay: () =>
           set((s) => ({
@@ -114,7 +185,7 @@ export const useAppStore = create<AppState>()(
           set((s) => ({
             selectedDate: format(addDays(new Date(s.selectedDate + "T12:00:00"), 1), "yyyy-MM-dd"),
           })),
-        goToday: () => set({ selectedDate: today() }),
+        goToday: () => set({ selectedDate: format(new Date(), "yyyy-MM-dd") }),
 
         // Members
         addMember: (name, role) =>
@@ -138,7 +209,6 @@ export const useAppStore = create<AppState>()(
         deleteMember: (id) =>
           set((s) => {
             const newMembers = s.members.filter((m) => m.id !== id);
-            // Clean records
             const newRecords = { ...s.records };
             for (const dateKey of Object.keys(newRecords)) {
               const { [id]: _, ...rest } = newRecords[dateKey];
@@ -174,68 +244,24 @@ export const useAppStore = create<AppState>()(
             };
           }),
 
-        getRecord: (memberId) => {
-          const s = get();
-          return s.records[s.selectedDate]?.[memberId];
-        },
-
-        // History helpers
-        getRecordForDate: (dateKey, memberId) => get().records[dateKey]?.[memberId],
-
-        getHistoryForDate: (dateKey) => get().records[dateKey] ?? {},
-
-        getDatesWithRecords: () =>
-          Object.keys(get().records)
-            .filter((d) => Object.keys(get().records[d]).length > 0)
-            .sort()
-            .reverse(),
-
-        getWeeklySummary: (dateKey) => {
-          const s = get();
-          const date = new Date(dateKey + "T12:00:00");
-          let present = 0;
-          let absent = 0;
-          let late = 0;
-          let total = 0;
-          for (let i = 0; i < 7; i++) {
-            const dk = format(subDays(date, i), "yyyy-MM-dd");
-            const dayRec = s.records[dk];
-            if (dayRec) {
-              for (const mid of Object.keys(dayRec)) {
-                if (s.members.find((m) => m.id === mid)) {
-                  total++;
-                  if (dayRec[mid] === "present") present++;
-                  else if (dayRec[mid] === "absent") absent++;
-                  else if (dayRec[mid] === "late") late++;
-                }
-              }
-            }
-          }
-          return { present, absent, late, total };
-        },
-
-        getMemberSummary: (memberId) => {
-          const s = get();
-          let present = 0;
-          let absent = 0;
-          let late = 0;
-          for (const dateKey of Object.keys(s.records)) {
-            const st = s.records[dateKey][memberId];
-            if (st === "present") present++;
-            else if (st === "absent") absent++;
-            else if (st === "late") late++;
-          }
-          const total = present + absent + late;
-          const percentage = total > 0 ? Math.round((present / total) * 100) : 0;
-          return { present, absent, late, total, percentage };
-        },
-
         setDefaultStatus: (s) => set({ defaultStatus: s }),
       };
     },
     {
       name: "quickmark-storage",
       version: 1,
+      // Only persist data, not functions or transient state
+      partialize: (state) => ({
+        members: state.members,
+        records: state.records,
+        defaultStatus: state.defaultStatus,
+        activePage: state.activePage,
+        selectedDate: state.selectedDate,
+      }),
+      onRehydrateStorage: () => (state) => {
+        // Mark as hydrated after localStorage is loaded
+        if (state) state._hydrated = true;
+      },
     }
   )
 );

@@ -1,9 +1,9 @@
 "use client";
 
 import { useState, useEffect, useRef } from "react";
-import { useAppStore, type Member } from "@/lib/store";
+import { useAppStore, type Member, getMemberSummaryFromState } from "@/lib/store";
 import { cn } from "@/lib/utils";
-import { Plus, Pencil, Trash2, X, Check, GripVertical, UserPlus } from "lucide-react";
+import { Plus, Pencil, Trash2, X, Check, UserPlus } from "lucide-react";
 import { toast } from "sonner";
 
 function MemberRow({
@@ -15,7 +15,8 @@ function MemberRow({
   onEdit: (m: Member) => void;
   onDelete: (m: Member) => void;
 }) {
-  const summary = useAppStore((s) => s.getMemberSummary(member.id));
+  const records = useAppStore((s) => s.records);
+  const summary = getMemberSummaryFromState({ records }, member.id);
 
   return (
     <div className="flex items-center justify-between gap-3 p-3 rounded-2xl bg-card border border-border hover:border-primary/20 hover:shadow-sm transition-all duration-200 group">

@@ -1,7 +1,13 @@
 "use client";
 
 import { useState } from "react";
-import { useAppStore, type Status } from "@/lib/store";
+import {
+  useAppStore,
+  type Status,
+  getHistoryForDateFromState,
+  getDatesWithRecordsFromState,
+  getWeeklySummaryFromState,
+} from "@/lib/store";
 import { cn } from "@/lib/utils";
 import {
   ChevronLeft,
@@ -11,9 +17,8 @@ import {
   Check,
   X,
   Clock,
-  History,
 } from "lucide-react";
-import { format, subDays, addDays, isToday } from "date-fns";
+import { format } from "date-fns";
 import { toast } from "sonner";
 
 const statusConfig: Record<
@@ -49,7 +54,9 @@ function StatusBadge({ status }: { status: Status }) {
 }
 
 function WeeklySummary({ dateKey }: { dateKey: string }) {
-  const summary = useAppStore((s) => s.getWeeklySummary(dateKey));
+  const members = useAppStore((s) => s.members);
+  const records = useAppStore((s) => s.records);
+  const summary = getWeeklySummaryFromState({ members, records }, dateKey);
   const pct = summary.total > 0 ? Math.round((summary.present / summary.total) * 100) : 0;
 
   return (
@@ -76,18 +83,16 @@ function WeeklySummary({ dateKey }: { dateKey: string }) {
 
 export function HistoryView() {
   const members = useAppStore((s) => s.members);
-  const getHistoryForDate = useAppStore((s) => s.getHistoryForDate);
-  const getDatesWithRecords = useAppStore((s) => s.getDatesWithRecords);
   const records = useAppStore((s) => s.records);
 
+  const datesWithRecords = getDatesWithRecordsFromState({ records });
+  const dayHistory = getHistoryForDateFromState({ records }, selectedDate);
+
   const [selectedDate, setSelectedDate] = useState(() => {
-    // Default to the most recent date with records, or today
-    const dates = getDatesWithRecords();
+    const dates = datesWithRecords;
     return dates[0] || format(new Date(), "yyyy-MM-dd");
   });
 
-  const datesWithRecords = getDatesWithRecords();
-  const dayHistory = getHistoryForDate(selectedDate);
   const displayDate = (() => {
     try {
       return format(new Date(selectedDate + "T12:00:00"), "EEEE, MMM d, yyyy");
@@ -116,11 +121,10 @@ export function HistoryView() {
       return;
     }
 
-    // Build CSV: rows = dates, cols = members
     const sortedDates = [...datesWithRecords].sort();
     const header = ["Date", ...members.map((m) => m.name + (m.role ? ` (${m.role})` : ""))].join(",");
     const rows = sortedDates.map((d) => {
-      const dayRec = getHistoryForDate(d);
+      const dayRec = getHistoryForDateFromState({ records }, d);
       const dateLabel = (() => {
         try {
           return format(new Date(d + "T12:00:00"), "yyyy-MM-dd");
@@ -146,12 +150,10 @@ export function HistoryView() {
     toast.success("CSV exported successfully");
   }
 
-  // Date navigation within records
   const currentIdx = datesWithRecords.indexOf(selectedDate);
   const hasPrev = currentIdx < datesWithRecords.length - 1;
   const hasNext = currentIdx > 0;
 
-  // Build list for the selected date
   const historyEntries = members
     .map((m) => {
       const status = dayHistory[m.id];

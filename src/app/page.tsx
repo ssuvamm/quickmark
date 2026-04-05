@@ -11,6 +11,7 @@ import {
   History,
   Moon,
   Sun,
+  Loader2,
 } from "lucide-react";
 import { useTheme } from "next-themes";
 
@@ -23,7 +24,18 @@ const tabs: { id: Page; label: string; icon: typeof ClipboardCheck }[] = [
 export default function Home() {
   const activePage = useAppStore((s) => s.activePage);
   const setActivePage = useAppStore((s) => s.setActivePage);
+  const hydrated = useAppStore((s) => s._hydrated);
   const { setTheme, theme } = useTheme();
+
+  // Show a loading skeleton until client has hydrated from localStorage
+  if (!hydrated) {
+    return (
+      <div className="min-h-screen flex flex-col items-center justify-center bg-background">
+        <Loader2 className="w-6 h-6 animate-spin text-primary mb-3" />
+        <p className="text-sm text-muted-foreground">Loading QuickMark...</p>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen flex flex-col bg-background">
@@ -93,4 +105,3 @@ export default function Home() {
     </div>
   );
 }
-

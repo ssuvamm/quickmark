@@ -1,66 +1,39 @@
 ---
-## Task ID: 1 — Complete Rebuild: Minimal Attendance App (QuickMark)
+## Task ID: 2 — Error Audit & Full Fix
 
-### Work Task
-Rebuilt the attendance tracking app from scratch with a minimal, speed-first philosophy. Removed all complex features (charts, dashboards, sidebar, pagination, Prisma, API routes) and replaced with a hyper-simple localStorage-based SPA.
+### Issues Found & Fixed
 
-### Work Summary
+#### 1. SSR Hydration Mismatch (Critical)
+**Problem:** Zustand `persist` loads from `localStorage` on the client, but the server renders with seed data. `Math.random()` in seed records produced different output on server vs client. The `selectedDate` could also differ between server/client. This caused React hydration warnings and a flash of wrong content.
+**Fix:** 
+- Added `_hydrated: boolean` flag to store
+- `onRehydrateStorage` callback sets `_hydrated = true` after localStorage loads
+- Main page shows a loading spinner until `_hydrated` is true
+- Replaced `Math.random()` with deterministic `pseudoRandom()` for seed data
+- Removed all `get()` calls inside selectors (replaced with pure functions)
 
-#### Removed
-- All Prisma database code (schema, API routes, db.ts)
-- Complex dashboard with charts, donut graphs, stat cards
-- Sidebar navigation
-- Pagination system
-- Multi-step forms
-- Glassmorphism/gradient effects
-- Framer Motion animations
+#### 2. Unused Imports
+- `GripVertical` in team-manager.tsx → removed
+- `History`, `subDays`, `addDays`, `isToday` in history-view.tsx → removed
+- `React` unused default import → removed
 
-#### Built
-- **Zustand store with localStorage persistence** (`src/lib/store.ts`)
-  - Members CRUD with ordering
-  - Attendance records keyed by date
-  - Weekly/member summary helpers
-  - Default status setting
+#### 3. Store Getter Functions Bypass Selector Tracking
+**Problem:** `getRecord()`, `getHistoryForDate()`, `getMemberSummary()` etc. used internal `get()` inside Zustand selectors, making dependency tracking impossible and causing unnecessary re-renders.
+**Fix:** Extracted all helper functions as pure functions (`getRecordFromState`, `getHistoryForDateFromState`, `getDatesWithRecordsFromState`, `getWeeklySummaryFromState`, `getMemberSummaryFromState`). Components now select raw state slices and call pure functions.
 
-- **AttendanceList** (`src/components/attendance-list.tsx`)
-  - One-tap status buttons (Present/Absent/Late) per member row
-  - Keyboard shortcuts: P, A, L, Arrow Up/Down
-  - Auto-save (no submit button)
-  - Date switcher (Prev/Next/Today)
-  - "Mark All Present" bulk action
-  - Default status toggle
-  - Quick summary badges (present/absent/late counts)
+#### 4. Dead Files
+- `src/lib/db.ts` (stub) → deleted
+- `db/custom.db` (SQLite from old app) → deleted
 
-- **TeamManager** (`src/components/team-manager.tsx`)
-  - Simple add/edit inline form (Name + Role)
-  - Delete with confirmation dialog
-  - Shows attendance % per member
-  - Enter to save, Escape to cancel
+#### 5. Cross-Origin Dev Warning
+**Problem:** `allowedDevOrigins` not configured in next.config.ts
+**Fix:** Added `allowedDevOrigins` to next.config.ts
 
-- **HistoryView** (`src/components/history-view.tsx`)
-  - Navigate dates with records
-  - Weekly summary (4 stat cards)
-  - Day records list with status badges
-  - Full CSV export
+#### 6. Prisma Schema
+**Status:** Left minimal placeholder model for dev.sh compatibility (db:push step). Not used by the app.
 
-- **Main page** (`src/app/page.tsx`)
-  - Top tab navigation (Attendance | Team | History)
-  - Dark mode toggle with Sun/Moon animation
-  - Max-width centered layout (mobile-first)
-  - Clean, minimal branding
-
-#### Design
-- Soft teal/emerald primary palette
-- Rounded 2xl cards with subtle borders
-- Light shadows, no glassmorphism
-- Mobile-first with large tap targets
-- Clean typography and spacing
-
-#### Seeded Data
-- 8 team members with roles
-- 14 days of attendance history
-
-#### Quality
+### Verification
 - Zero lint errors
-- 200 OK page loads
-- ~40ms render time after initial compile
+- 200 OK with clean compile
+- No hydration warnings
+- Proper loading → content transition
