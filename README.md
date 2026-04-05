@@ -1,29 +1,16 @@
 # QuickMark
 
-QuickMark is a minimal attendance tracking application built with Next.js, Convex, Tailwind CSS, and shadcn UI components.
+QuickMark is a minimal attendance tracker built with Next.js, Convex, Tailwind CSS, and shadcn UI components.
 
-## Features
+## What it does
 
-- Team attendance tracking
-- History view with day/week/month modes
-- Shadcn-style calendar date picker
+- Track team attendance
+- View history by day, week, or month
+- Choose dates with a calendar picker
 - Export attendance records to CSV
-- Convex backend for sync and realtime data
+- Use Convex for backend data sync
 
-## Project structure
-
-- `src/app` - Next.js app routes and layout
-- `src/components` - UI components including `HistoryView`
-- `src/components/ui` - shadcn UI components (button, calendar, popover, etc.)
-- `convex` - Convex backend functions, schema, and generated types
-
-## Prerequisites
-
-- Node.js 20+ (recommended)
-- npm
-- Convex CLI installed globally or via `npx`
-
-## Setup
+## Getting started
 
 1. Install dependencies:
 
@@ -31,7 +18,7 @@ QuickMark is a minimal attendance tracking application built with Next.js, Conve
 npm install
 ```
 
-2. Create or update `.env.local` with Convex settings:
+2. If you have a Convex deployment, copy `.env.example` to `.env.local` and add your values:
 
 ```env
 NEXT_PUBLIC_CONVEX_URL=https://<your-convex-deployment>.convex.cloud
@@ -40,48 +27,49 @@ CONVEX_DEPLOY_KEY=<your-deploy-key>
 NEXT_PUBLIC_CONVEX_SITE_URL=https://<your-convex-site>.convex.site
 ```
 
-3. Start the app in development:
+3. Start development:
 
 ```bash
 npm run dev
 ```
 
-This runs both the frontend and Convex backend in parallel using `npm-run-all`.
+This starts the Next.js frontend and the Convex backend together.
 
-## Available scripts
+## Scripts
 
-- `npm run dev` - Start the frontend and backend in development mode
-- `npm run dev:frontend` - Start the Next.js frontend only
-- `npm run dev:backend` - Start the Convex backend only
-- `npm run convex` - Start Convex backend only
-- `npm run build` - Build the Next.js app for production
-- `npm run start` - Start the production server after build
-- `npm run lint` - Run ESLint
+- `npm run dev` — start both frontend and Convex backend in development
+- `npm run dev:frontend` — start only the Next.js frontend
+- `npm run dev:backend` — start only the Convex backend
+- `npm run convex` — run the Convex backend locally
+- `npm run build` — build the Next.js app for production
+- `npm run start` — run the production build
+- `npm run lint` — lint the repository
 
 ## Deployment
 
-1. Build the app:
+For production, build the frontend and run it with:
 
 ```bash
 npm run build
-```
-
-2. Start the production server:
-
-```bash
 npm run start
 ```
 
-3. Deploy Convex backend:
+Deploy the Convex backend separately with:
 
 ```bash
 npx convex deploy
 ```
 
-If you need to deploy Convex to a specific production deployment, ensure `CONVEX_DEPLOY_KEY` and `CONVEX_DEPLOYMENT` are set in `.env.local` or in a custom env file.
+`CONVEX_DEPLOY_KEY` and `CONVEX_DEPLOYMENT` are only required when deploying Convex.
+
+## Project layout
+
+- `src/app` — app pages and layout
+- `src/components` — app-specific components
+- `src/components/ui` — shared UI primitives
+- `convex` — backend functions, schema, and generated types
 
 ## Notes
 
-- This project uses `npm` and `package-lock.json`.
-- `bun.lock` and `Caddyfile` are not required for the current setup and can be removed.
-- The history page includes a calendar date picker and row-based weekly view to keep the interface readable.
+- Use `npm` for package management.
+- The app is designed for local development with Convex, but can also connect to a deployed Convex instance.
