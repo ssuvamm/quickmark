@@ -7,24 +7,7 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
-model Student {
-  id        String   @id @default(cuid())
-  name      String
-  studentId String   @unique
-  section   String
-  email     String?
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-  attendance AttendanceRecord[]
-}
-
-model AttendanceRecord {
-  id        String   @id @default(cuid())
-  studentId String
-  date      DateTime
-  status    String   // PRESENT, ABSENT, LATE
-  note      String?
-  createdAt DateTime @default(now())
-  student   Student  @relation(fields: [studentId], references: [id], onDelete: Cascade)
-  @@unique([studentId, date])
+// QuickMark uses localStorage — this schema is kept minimal for dev.sh compatibility
+model Placeholder {
+  id String @id @default(cuid())
 }

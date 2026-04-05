@@ -1,39 +1,96 @@
-'use client'
+"use client";
 
-import { useAppStore } from '@/lib/store'
-import { AppSidebar } from '@/components/app-sidebar'
-import { AppNavbar } from '@/components/app-navbar'
-import { DashboardPage } from '@/components/pages/dashboard'
-import { StudentsPage } from '@/components/pages/students'
-import { AttendancePage } from '@/components/pages/attendance'
-import { ReportsPage } from '@/components/pages/reports'
-import { AnimatePresence, motion } from 'framer-motion'
+import { useAppStore, type Page } from "@/lib/store";
+import { cn } from "@/lib/utils";
+import { AttendanceList } from "@/components/attendance-list";
+import { TeamManager } from "@/components/team-manager";
+import { HistoryView } from "@/components/history-view";
+import {
+  ClipboardCheck,
+  Users,
+  History,
+  Moon,
+  Sun,
+} from "lucide-react";
+import { useTheme } from "next-themes";
+
+const tabs: { id: Page; label: string; icon: typeof ClipboardCheck }[] = [
+  { id: "attendance", label: "Attendance", icon: ClipboardCheck },
+  { id: "team", label: "Team", icon: Users },
+  { id: "history", label: "History", icon: History },
+];
 
 export default function Home() {
-  const { activePage } = useAppStore()
+  const activePage = useAppStore((s) => s.activePage);
+  const setActivePage = useAppStore((s) => s.setActivePage);
+  const { setTheme, theme } = useTheme();
 
   return (
-    <div className="min-h-screen bg-background">
-      <AppSidebar />
-      <div className="lg:pl-64 flex flex-col min-h-screen">
-        <AppNavbar />
-        <main className="flex-1 p-4 lg:p-6 max-w-[1400px] mx-auto w-full">
-          <AnimatePresence mode="wait">
-            <motion.div
-              key={activePage}
-              initial={{ opacity: 0, x: 10 }}
-              animate={{ opacity: 1, x: 0 }}
-              exit={{ opacity: 0, x: -10 }}
-              transition={{ duration: 0.25 }}
+    <div className="min-h-screen flex flex-col bg-background">
+      {/* Top Navigation */}
+      <header className="sticky top-0 z-40 bg-background/80 backdrop-blur-lg border-b border-border">
+        <div className="max-w-lg mx-auto px-4">
+          {/* Brand Row */}
+          <div className="flex items-center justify-between h-14">
+            <div className="flex items-center gap-2">
+              <div className="w-8 h-8 rounded-xl bg-primary flex items-center justify-center">
+                <ClipboardCheck className="w-4 h-4 text-primary-foreground" />
+              </div>
+              <h1 className="font-bold text-lg tracking-tight">QuickMark</h1>
+            </div>
+            <button
+              onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
+              className="relative p-2 rounded-xl text-muted-foreground hover:text-foreground hover:bg-muted transition-colors cursor-pointer"
+              aria-label="Toggle dark mode"
+              suppressHydrationWarning
             >
-              {activePage === 'dashboard' && <DashboardPage />}
-              {activePage === 'students' && <StudentsPage />}
-              {activePage === 'attendance' && <AttendancePage />}
-              {activePage === 'reports' && <ReportsPage />}
-            </motion.div>
-          </AnimatePresence>
-        </main>
-      </div>
+              <Sun className="w-5 h-5 rotate-0 scale-100 transition-all dark:-rotate-90 dark:scale-0" />
+              <Moon className="absolute w-5 h-5 rotate-90 scale-0 transition-all dark:rotate-0 dark:scale-100" />
+              <span className="sr-only">Toggle theme</span>
+            </button>
+          </div>
+
+          {/* Tab Bar */}
+          <nav className="flex gap-1 -mb-px" role="tablist">
+            {tabs.map((tab) => {
+              const Icon = tab.icon;
+              const isActive = activePage === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  role="tab"
+                  aria-selected={isActive}
+                  onClick={() => setActivePage(tab.id)}
+                  className={cn(
+                    "flex items-center gap-2 px-4 py-2.5 text-sm font-medium rounded-t-xl transition-all duration-200 cursor-pointer",
+                    isActive
+                      ? "bg-card text-foreground border border-border border-b-card -mb-px"
+                      : "text-muted-foreground hover:text-foreground"
+                  )}
+                >
+                  <Icon className="w-4 h-4" />
+                  <span className="hidden sm:inline">{tab.label}</span>
+                </button>
+              );
+            })}
+          </nav>
+        </div>
+      </header>
+
+      {/* Main Content */}
+      <main className="flex-1 w-full max-w-lg mx-auto px-4 py-5">
+        <div role="tabpanel">
+          {activePage === "attendance" && <AttendanceList />}
+          {activePage === "team" && <TeamManager />}
+          {activePage === "history" && <HistoryView />}
+        </div>
+      </main>
+
+      {/* Footer */}
+      <footer className="py-4 text-center text-xs text-muted-foreground/60">
+        QuickMark — Open, tap, done.
+      </footer>
     </div>
-  )
+  );
 }
+

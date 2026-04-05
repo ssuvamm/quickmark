@@ -15,17 +15,10 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "AttendTrack - Smart Attendance Management",
-  description: "Modern attendance tracking system for educational institutions. Track, manage, and analyze student attendance with ease.",
-  keywords: ["attendance", "tracking", "education", "student management"],
-  authors: [{ name: "AttendTrack Team" }],
+  title: "QuickMark — Attendance in Seconds",
+  description: "Minimal attendance tracking for small teams. Open, tap, done.",
   icons: {
     icon: "https://z-cdn.chatglm.cn/z-ai/static/logo.svg",
-  },
-  openGraph: {
-    title: "AttendTrack",
-    description: "Smart Attendance Management System",
-    type: "website",
   },
 };
 
@@ -46,7 +39,7 @@ export default function RootLayout({
           disableTransitionOnChange
         >
           {children}
-          <Toaster richColors position="top-right" />
+          <Toaster richColors position="top-center" duration={2000} />
         </ThemeProvider>
       </body>
     </html>
