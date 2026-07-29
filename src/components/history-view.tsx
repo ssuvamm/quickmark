@@ -4,495 +4,351 @@ import { useState, useMemo } from "react";
 import { useQuery } from "convex/react";
 import { api } from "../../convex/_generated/api";
 import { cn } from "@/lib/utils";
-import { Button } from "@/components/ui/button";
-import { Calendar } from "@/components/ui/calendar";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { useAppStore } from "@/lib/store";
+import {
+  format,
+  startOfWeek,
+  endOfWeek,
+  startOfMonth,
+  endOfMonth,
+  eachDayOfInterval,
+  parseISO,
+} from "date-fns";
 import {
   ChevronLeft,
   ChevronRight,
   Download,
-  CalendarDays,
   Check,
   X,
   Clock,
+  Filter,
 } from "lucide-react";
-import {
-  format,
-  subDays,
-  startOfMonth,
-  endOfMonth,
-  startOfWeek,
-  endOfWeek,
-  eachDayOfInterval,
-  parseISO,
-} from "date-fns";
-import { toast } from "sonner";
 
-type Status = "present" | "absent" | "late";
 type ViewMode = "day" | "week" | "month";
 
-const statusConfig: Record<
-  Status,
-  { label: string; icon: typeof Check; color: string }
-> = {
-  present: {
-    label: "Present",
-    icon: Check,
-    color: "text-emerald-600 dark:text-emerald-400",
-  },
-  absent: {
-    label: "Absent",
-    icon: X,
-    color: "text-red-500 dark:text-red-400",
-  },
-  late: {
-    label: "Late",
-    icon: Clock,
-    color: "text-amber-600 dark:text-amber-400",
-  },
-};
+export function HistoryView({ tenantId }: { tenantId: any }) {
+  const [viewMode, setViewMode] = useState<ViewMode>("week");
+  const [viewDate, setViewDate] = useState(new Date());
+  const [memberFilter, setMemberFilter] = useState<string>("all");
+  const [statusFilter, setStatusFilter] = useState<string>("all");
 
-function StatusBadge({ status }: { status: Status }) {
-  const c = statusConfig[status];
-  const Icon = c.icon;
-  return (
-    <span className={cn("inline-flex items-center gap-1 text-xs font-medium", c.color)}>
-      <Icon className="w-3 h-3" />
-      {c.label}
-    </span>
-  );
-}
+  const members = useQuery(api.members.getMembers, { tenantId });
+  const allRecords = useQuery(api.attendance.getAll, { tenantId });
 
-function getAttendanceCounts(records: any[], memberIds: Set<string>) {
-  let present = 0;
-  let absent = 0;
-  let late = 0;
+  // Compute date range based on view mode
+  const { startDate, endDate, dateRange } = useMemo(() => {
+    let start: Date, end: Date;
+    if (viewMode === "day") {
+      start = viewDate;
+      end = viewDate;
+    } else if (viewMode === "week") {
+      start = startOfWeek(viewDate, { weekStartsOn: 1 });
+      end = endOfWeek(viewDate, { weekStartsOn: 1 });
+    } else {
+      start = startOfMonth(viewDate);
+      end = endOfMonth(viewDate);
+    }
+    const days = eachDayOfInterval({ start, end });
+    return {
+      startDate: format(start, "yyyy-MM-dd"),
+      endDate: format(end, "yyyy-MM-dd"),
+      dateRange: days,
+    };
+  }, [viewMode, viewDate]);
 
-  for (const record of records) {
-    if (!memberIds.has(record.memberId)) continue;
-    if (record.status === "present") present++;
-    else if (record.status === "absent") absent++;
-    else if (record.status === "late") late++;
+  // Filter records
+  const records = useMemo(() => {
+    if (!allRecords) return [];
+    let filtered = allRecords.filter(
+      (r) => r.date >= startDate && r.date <= endDate
+    );
+    if (memberFilter !== "all") {
+      filtered = filtered.filter((r) => r.memberId === memberFilter);
+    }
+    if (statusFilter !== "all") {
+      filtered = filtered.filter((r) => r.status === statusFilter);
+    }
+    return filtered;
+  }, [allRecords, startDate, endDate, memberFilter, statusFilter]);
+
+  // Build matrix: memberId x dateStr -> status
+  const matrix = useMemo(() => {
+    const m = new Map<string, Map<string, string>>();
+    for (const r of records) {
+      if (!m.has(r.memberId)) m.set(r.memberId, new Map());
+      m.get(r.memberId)!.set(r.date, r.status);
+    }
+    return m;
+  }, [records]);
+
+  const dateStrs = dateRange.map((d) => format(d, "yyyy-MM-dd"));
+
+  function navigate(delta: number) {
+    const d = new Date(viewDate);
+    if (viewMode === "day") d.setDate(d.getDate() + delta);
+    else if (viewMode === "week") d.setDate(d.getDate() + delta * 7);
+    else d.setMonth(d.getMonth() + delta);
+    setViewDate(d);
   }
 
-  return { present, absent, late, total: present + absent + late };
-}
-
-function SummaryGrid({
-  present,
-  absent,
-  late,
-  total,
-}: {
-  present: number;
-  absent: number;
-  late: number;
-  total: number;
-}) {
-  const pct = total > 0 ? Math.round((present / total) * 100) : 0;
-  return (
-    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-      <div className="p-3 rounded-xl bg-card border border-border text-center">
-        <p className="text-2xl font-bold text-primary">{pct}%</p>
-        <p className="text-xs text-muted-foreground">Attendance</p>
-      </div>
-      <div className="p-3 rounded-xl bg-card border border-border text-center">
-        <p className="text-2xl font-bold text-emerald-600 dark:text-emerald-400">{present}</p>
-        <p className="text-xs text-muted-foreground">Present</p>
-      </div>
-      <div className="p-3 rounded-xl bg-card border border-border text-center">
-        <p className="text-2xl font-bold text-red-500 dark:text-red-400">{absent}</p>
-        <p className="text-xs text-muted-foreground">Absent</p>
-      </div>
-      <div className="p-3 rounded-xl bg-card border border-border text-center">
-        <p className="text-2xl font-bold text-amber-600 dark:text-amber-400">{late}</p>
-        <p className="text-xs text-muted-foreground">Late</p>
-      </div>
-    </div>
-  );
-}
-
-export function HistoryView() {
-  const members = useQuery(api.members.getMembers);
-  const allAttendance = useQuery(api.attendance.getAll);
-  const [selectedDate, setSelectedDate] = useState(() => format(new Date(), "yyyy-MM-dd"));
-  const [selectedView, setSelectedView] = useState<ViewMode>("day");
-
-  const datesWithRecords = useMemo(() => {
-    if (!allAttendance) return [];
-    const dates = new Set(allAttendance.map((r) => r.date));
-    return Array.from(dates).sort().reverse();
-  }, [allAttendance]);
-
-  const memberIds = useMemo(() => {
-    if (!members) return new Set<string>();
-    return new Set(members.map((m) => m._id));
-  }, [members]);
-
-  const attendanceByDate = useMemo(() => {
-    const map = new Map<string, any[]>();
-    if (!allAttendance) return map;
-    for (const record of allAttendance) {
-      const set = map.get(record.date) ?? [];
-      set.push(record);
-      map.set(record.date, set);
-    }
-    return map;
-  }, [allAttendance]);
-
-  const selectedDateObj = useMemo(() => {
-    try {
-      return parseISO(selectedDate);
-    } catch {
-      return new Date();
-    }
-  }, [selectedDate]);
-
-  const displayDate = useMemo(() => {
-    try {
-      return format(selectedDateObj, "EEEE, MMM d, yyyy");
-    } catch {
-      return selectedDate;
-    }
-  }, [selectedDateObj, selectedDate]);
-
-  const currentIdx = datesWithRecords.indexOf(selectedDate);
-  const hasPrev = currentIdx !== -1 && currentIdx < datesWithRecords.length - 1;
-  const hasNext = currentIdx > 0;
-
-  const weekStart = useMemo(
-    () => startOfWeek(selectedDateObj, { weekStartsOn: 1 }),
-    [selectedDateObj]
-  );
-  const weekEnd = useMemo(
-    () => endOfWeek(selectedDateObj, { weekStartsOn: 1 }),
-    [selectedDateObj]
-  );
-  const weekDays = useMemo(
-    () => eachDayOfInterval({ start: weekStart, end: weekEnd }),
-    [weekStart, weekEnd]
-  );
-
-  const monthStart = useMemo(() => startOfMonth(selectedDateObj), [selectedDateObj]);
-  const monthEnd = useMemo(() => endOfMonth(selectedDateObj), [selectedDateObj]);
-  const monthDays = useMemo(
-    () => eachDayOfInterval({ start: monthStart, end: monthEnd }),
-    [monthStart, monthEnd]
-  );
-
-  const dayHistory = useMemo(() => {
-    const map = new Map<string, Status>();
-    const records = attendanceByDate.get(selectedDate) ?? [];
-    for (const rec of records) {
-      map.set(rec.memberId, rec.status);
-    }
-    return map;
-  }, [attendanceByDate, selectedDate]);
-
-  const historyEntries = useMemo(() => {
-    if (!members) return [];
-    return members
-      .map((m) => {
-        const status = dayHistory.get(m._id);
-        if (!status) return null;
-        return { member: m, status };
-      })
-      .filter(Boolean) as { member: (typeof members)[0]; status: Status }[];
-  }, [members, dayHistory]);
-
-  const weekSummary = useMemo(() => {
-    const records: any[] = [];
-    for (const day of weekDays) {
-      const key = format(day, "yyyy-MM-dd");
-      const dayRecords = attendanceByDate.get(key);
-      if (dayRecords) records.push(...dayRecords);
-    }
-    return getAttendanceCounts(records, memberIds);
-  }, [attendanceByDate, memberIds, weekDays]);
-
-  const monthSummary = useMemo(() => {
-    const records: any[] = [];
-    for (const day of monthDays) {
-      const key = format(day, "yyyy-MM-dd");
-      const dayRecords = attendanceByDate.get(key);
-      if (dayRecords) records.push(...dayRecords);
-    }
-    return getAttendanceCounts(records, memberIds);
-  }, [attendanceByDate, memberIds, monthDays]);
-
-  const weekCounts = useMemo(
-    () =>
-      weekDays.map((day) => {
-        const key = format(day, "yyyy-MM-dd");
-        return {
-          date: key,
-          label: format(day, "EEE d"),
-          counts: getAttendanceCounts(attendanceByDate.get(key) ?? [], memberIds),
-        };
-      }),
-    [attendanceByDate, memberIds, weekDays]
-  );
-
-  const monthCounts = useMemo(
-    () =>
-      monthDays.map((day) => {
-        const key = format(day, "yyyy-MM-dd");
-        const counts = getAttendanceCounts(attendanceByDate.get(key) ?? [], memberIds);
-        return {
-          date: key,
-          label: format(day, "d"),
-          counts,
-          hasRecord: counts.total > 0,
-        };
-      }),
-    [attendanceByDate, memberIds, monthDays]
-  );
-
-  function prevDate() {
-    if (!hasPrev) return;
-    setSelectedDate(datesWithRecords[currentIdx + 1]);
-  }
-
-  function nextDate() {
-    if (!hasNext) return;
-    setSelectedDate(datesWithRecords[currentIdx - 1]);
+  function goToday() {
+    setViewDate(new Date());
   }
 
   function exportCSV() {
-    if (!members || !allAttendance || datesWithRecords.length === 0) {
-      toast.error("No data to export");
-      return;
-    }
-
-    const sortedDates = [...datesWithRecords].sort();
-    const header = ["Date", ...members.map((m) => m.name + (m.role ? ` (${m.role})` : ""))].join(",");
-    const rows = sortedDates.map((d) => {
-      const cells = members.map((m) => {
-        const rec = allAttendance.find((r) => r.date === d && r.memberId === m._id);
-        const status = rec ? rec.status : null;
-        return status ? status.charAt(0).toUpperCase() + status.slice(1) : "N/A";
-      });
-      return [d, ...cells].join(",");
-    });
-
-    const csv = [header, ...rows].join("\n");
-    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    if (!members || !records.length) return;
+    const header = [
+      "Date",
+      "Member",
+      "Department",
+      "Status",
+      "Timestamp",
+    ].join(",");
+    const rows = records
+      .map((r) => {
+        const member = members.find(
+          (m) => m._id === r.memberId
+        );
+        return [
+          r.date,
+          member?.name ?? "Unknown",
+          member?.department ?? "",
+          r.status,
+          new Date(r.updatedAt).toLocaleString(),
+        ]
+          .map((v) => `"${v}"`)
+          .join(",");
+      })
+      .join("\n");
+    const blob = new Blob([header + "\n" + rows], { type: "text/csv" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `attendance-${format(new Date(), "yyyy-MM-dd")}.csv`;
+    a.download = `attendance-${startDate}-${endDate}.csv`;
     a.click();
     URL.revokeObjectURL(url);
-    toast.success("CSV exported successfully");
   }
 
-  if (members === undefined || allAttendance === undefined) {
-    return null;
-  }
+  const statusIcon = (s: string) => {
+    switch (s) {
+      case "present":
+        return <Check className="w-3.5 h-3.5 text-emerald-500" />;
+      case "late":
+        return <Clock className="w-3.5 h-3.5 text-amber-500" />;
+      case "absent":
+        return <X className="w-3.5 h-3.5 text-red-500" />;
+      default:
+        return null;
+    }
+  };
+
+  const summary = useMemo(() => {
+    if (!records.length) return null;
+    return {
+      total: records.length,
+      present: records.filter((r) => r.status === "present").length,
+      late: records.filter((r) => r.status === "late").length,
+      absent: records.filter((r) => r.status === "absent").length,
+    };
+  }, [records]);
+
+  const viewLabel =
+    viewMode === "day"
+      ? format(viewDate, "MMM d, yyyy")
+      : viewMode === "week"
+      ? `${format(dateRange[0], "MMM d")} – ${format(
+          dateRange[dateRange.length - 1],
+          "MMM d, yyyy"
+        )}`
+      : format(viewDate, "MMMM yyyy");
 
   return (
-    <div className="space-y-5">
-      <div className="flex items-center justify-between gap-3 flex-wrap">
-        <div>
-          <h2 className="text-lg font-semibold">History</h2>
-          <p className="text-sm text-muted-foreground">
-            {datesWithRecords.length} {datesWithRecords.length === 1 ? "day" : "days"} recorded
-          </p>
-        </div>
-        <button
-          onClick={exportCSV}
-          className="flex items-center gap-2 px-4 py-2 rounded-xl bg-primary text-primary-foreground text-sm font-medium hover:opacity-90 transition-all active:scale-[0.98] cursor-pointer shadow-sm shadow-primary/20"
-        >
-          <Download className="w-4 h-4" />
-          Export CSV
-        </button>
+    <div className="space-y-4">
+      {/* Header */}
+      <div className="flex items-center justify-between">
+        <h2 className="text-lg font-semibold">Attendance History</h2>
+        {records.length > 0 && (
+          <button
+            onClick={exportCSV}
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-card border border-border text-xs font-medium text-muted-foreground hover:text-foreground transition-all cursor-pointer"
+          >
+            <Download className="w-3.5 h-3.5" />
+            CSV
+          </button>
+        )}
       </div>
 
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-        <div className="p-3 rounded-xl bg-card border border-border text-center">
-          <p className="text-2xl font-bold text-primary">{weekSummary.total > 0 ? Math.round((weekSummary.present / weekSummary.total) * 100) : 0}%</p>
-          <p className="text-xs text-muted-foreground">This week</p>
-        </div>
-        <div className="p-3 rounded-xl bg-card border border-border text-center">
-          <p className="text-2xl font-bold text-emerald-600 dark:text-emerald-400">{weekSummary.present}</p>
-          <p className="text-xs text-muted-foreground">Present</p>
-        </div>
-        <div className="p-3 rounded-xl bg-card border border-border text-center">
-          <p className="text-2xl font-bold text-red-500 dark:text-red-400">{weekSummary.absent}</p>
-          <p className="text-xs text-muted-foreground">Absent</p>
-        </div>
-        <div className="p-3 rounded-xl bg-card border border-border text-center">
-          <p className="text-2xl font-bold text-amber-600 dark:text-amber-400">{weekSummary.late}</p>
-          <p className="text-xs text-muted-foreground">Late</p>
-        </div>
-      </div>
-
-      <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between p-1.5 rounded-xl bg-card border border-border">
-        <div className="flex flex-wrap items-center gap-2">
-          <Button
-            variant="ghost"
-            size="icon"
-            onClick={prevDate}
-            disabled={!hasPrev}
-            className={cn(hasPrev ? "" : "opacity-40")}
+      {/* Navigation */}
+      <div className="flex items-center justify-between rounded-2xl bg-card border border-border p-2">
+        <div className="flex items-center gap-1">
+          <button
+            onClick={() => navigate(-1)}
+            className="w-8 h-8 rounded-xl flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted/60 transition-all cursor-pointer"
           >
             <ChevronLeft className="w-4 h-4" />
-          </Button>
-
-          <Popover>
-            <PopoverTrigger asChild>
-              <Button variant="outline" size="default" className="gap-2">
-                <CalendarDays className="w-4 h-4" />
-                {displayDate}
-              </Button>
-            </PopoverTrigger>
-            <PopoverContent className="w-auto p-0">
-              <Calendar
-                mode="single"
-                selected={parseISO(selectedDate)}
-                onSelect={(day) => {
-                  if (day) setSelectedDate(format(day, "yyyy-MM-dd"));
-                }}
-              />
-            </PopoverContent>
-          </Popover>
-
-          <Button
-            variant="ghost"
-            size="icon"
-            onClick={nextDate}
-            disabled={!hasNext}
-            className={cn(hasNext ? "" : "opacity-40")}
+          </button>
+          <button onClick={goToday} className="px-2 py-1 rounded-lg text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-muted/60 transition-all cursor-pointer">
+            Today
+          </button>
+          <button
+            onClick={() => navigate(1)}
+            className="w-8 h-8 rounded-xl flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted/60 transition-all cursor-pointer"
           >
             <ChevronRight className="w-4 h-4" />
-          </Button>
+          </button>
         </div>
-
-        <div className="flex flex-wrap gap-2">
-          {(["day", "week", "month"] as const).map((view) => (
+        <div className="flex items-center gap-1">
+          {(["day", "week", "month"] as ViewMode[]).map((vm) => (
             <button
-              key={view}
-              type="button"
-              onClick={() => setSelectedView(view)}
+              key={vm}
+              onClick={() => setViewMode(vm)}
               className={cn(
-                "rounded-full px-3 py-1.5 text-sm font-medium transition",
-                selectedView === view
+                "px-2.5 py-1 rounded-lg text-xs font-medium transition-all cursor-pointer",
+                viewMode === vm
                   ? "bg-primary text-primary-foreground"
-                  : "bg-muted text-muted-foreground hover:bg-muted/80"
+                  : "text-muted-foreground hover:text-foreground"
               )}
             >
-              {view.charAt(0).toUpperCase() + view.slice(1)}
+              {vm.charAt(0).toUpperCase() + vm.slice(1)}
             </button>
           ))}
         </div>
       </div>
 
-      {selectedView === "day" && (
-        <>
-          {historyEntries.length === 0 ? (
-            <div className="flex flex-col items-center justify-center py-12 text-center">
-              <div className="w-14 h-14 rounded-2xl bg-muted flex items-center justify-center mb-3">
-                <CalendarDays className="w-7 h-7 text-muted-foreground" />
-              </div>
-              <p className="text-muted-foreground text-sm">No records for this date</p>
-            </div>
-          ) : (
-            <div className="space-y-2">
-              {historyEntries.map(({ member, status }) => (
-                <div
-                  key={member._id}
-                  className="flex items-center justify-between gap-3 p-3 rounded-2xl bg-card border border-border"
-                >
-                  <div className="flex items-center gap-3 min-w-0">
-                    <div className="flex items-center justify-center w-8 h-8 rounded-full bg-primary/10 text-primary font-semibold text-xs shrink-0">
-                      {member.name.charAt(0).toUpperCase()}
-                    </div>
-                    <div className="min-w-0">
-                      <p className="font-medium text-sm truncate">{member.name}</p>
-                      {member.role && (
-                        <p className="text-xs text-muted-foreground truncate">{member.role}</p>
-                      )}
-                    </div>
-                  </div>
-                  <StatusBadge status={status} />
-                </div>
-              ))}
-            </div>
-          )}
-        </>
-      )}
+      {/* View label */}
+      <p className="text-sm font-medium text-center">{viewLabel}</p>
 
-      {selectedView === "week" && (
-        <div className="space-y-4">
-          <SummaryGrid {...weekSummary} />
-          <div className="space-y-3">
-            {weekCounts.map(({ date, label, counts }) => (
-              <button
-                key={date}
-                type="button"
-                onClick={() => setSelectedDate(date)}
-                className={cn(
-                  "w-full rounded-2xl border p-3 text-left transition",
-                  date === selectedDate
-                    ? "border-primary bg-primary/10"
-                    : "border-border bg-card hover:border-primary"
-                )}
-              >
-                <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-                  <div>
-                    <p className="text-sm font-semibold">{label}</p>
-                    <p className="text-xs text-muted-foreground mt-1">{counts.total} record{counts.total === 1 ? "" : "s"}</p>
-                  </div>
-                  <div className="flex flex-wrap gap-2 text-[0.72rem]">
-                    <span className="rounded-full bg-emerald-100 text-emerald-700 px-2 py-1">P {counts.present}</span>
-                    <span className="rounded-full bg-red-100 text-red-700 px-2 py-1">A {counts.absent}</span>
-                    <span className="rounded-full bg-amber-100 text-amber-700 px-2 py-1">L {counts.late}</span>
-                  </div>
-                </div>
-              </button>
-            ))}
-          </div>
+      {/* Filters */}
+      <div className="flex items-center gap-2 flex-wrap">
+        <Filter className="w-3.5 h-3.5 text-muted-foreground" />
+        <select
+          value={memberFilter}
+          onChange={(e) => setMemberFilter(e.target.value)}
+          className="px-2.5 py-1.5 rounded-xl bg-card border border-border text-xs focus:outline-none focus:ring-2 focus:ring-primary/40 cursor-pointer"
+        >
+          <option value="all">All Members</option>
+          {members?.map((m) => (
+            <option key={m._id} value={m._id}>
+              {m.name}
+            </option>
+          ))}
+        </select>
+        <select
+          value={statusFilter}
+          onChange={(e) => setStatusFilter(e.target.value)}
+          className="px-2.5 py-1.5 rounded-xl bg-card border border-border text-xs focus:outline-none focus:ring-2 focus:ring-primary/40 cursor-pointer"
+        >
+          <option value="all">All Status</option>
+          <option value="present">Present</option>
+          <option value="late">Late</option>
+          <option value="absent">Absent</option>
+        </select>
+      </div>
+
+      {/* Summary */}
+      {summary && (
+        <div className="flex items-center justify-around p-3 rounded-2xl bg-card border border-border text-xs text-muted-foreground">
+          <span className="flex items-center gap-1">
+            <Check className="w-3 h-3 text-emerald-500" />{" "}
+            {summary.present}
+          </span>
+          <span className="flex items-center gap-1">
+            <Clock className="w-3 h-3 text-amber-500" /> {summary.late}
+          </span>
+          <span className="flex items-center gap-1">
+            <X className="w-3 h-3 text-red-500" /> {summary.absent}
+          </span>
+          <span className="text-muted-foreground/50">|</span>
+          <span>
+            {summary.present + summary.late + summary.absent} total
+          </span>
         </div>
       )}
 
-      {selectedView === "month" && (
-        <div className="space-y-4">
-          <SummaryGrid {...monthSummary} />
-          <div className="grid grid-cols-7 gap-2">
-            {monthCounts.map(({ date, label, counts, hasRecord }) => (
-              <button
-                key={date}
-                type="button"
-                onClick={() => setSelectedDate(date)}
-                className={cn(
-                  "min-h-[5rem] rounded-2xl border p-2 text-left transition",
-                  date === selectedDate
-                    ? "border-primary bg-primary/10"
-                    : hasRecord
-                    ? "border-border bg-card hover:border-primary"
-                    : "border-transparent bg-background text-muted-foreground"
-                )}
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-sm font-semibold">{label}</span>
-                  {hasRecord && (
-                    <span className="rounded-full bg-muted px-2 py-0.5 text-[0.7rem] uppercase">{counts.total}</span>
+      {/* Matrix table */}
+      <div className="overflow-x-auto rounded-2xl border border-border">
+        <table className="w-full text-xs">
+          <thead>
+            <tr className="bg-muted/50">
+              <th className="text-left p-2.5 font-medium text-muted-foreground sticky left-0 bg-muted/50 z-10">
+                Member
+              </th>
+              {dateStrs.map((ds) => (
+                <th
+                  key={ds}
+                  className={cn(
+                    "p-2.5 text-center font-medium text-muted-foreground min-w-[2.5rem]",
+                    ds === format(new Date(), "yyyy-MM-dd") &&
+                      "text-primary"
                   )}
-                </div>
-                {hasRecord ? (
-                  <div className="mt-2 space-y-1 text-[0.72rem] text-muted-foreground">
-                    <div>Present: {counts.present}</div>
-                    <div>Absent: {counts.absent}</div>
-                    <div>Late: {counts.late}</div>
-                  </div>
-                ) : (
-                  <p className="mt-2 text-[0.72rem] text-muted-foreground">No data</p>
-                )}
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
+                >
+                  <span className="block">{format(parseISO(ds), "E")}</span>
+                  <span className="block">{format(parseISO(ds), "d")}</span>
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {members === undefined ? (
+              <tr>
+                <td colSpan={dateStrs.length + 1} className="p-8 text-center text-muted-foreground">
+                  Loading...
+                </td>
+              </tr>
+            ) : members.length === 0 ? (
+              <tr>
+                <td colSpan={dateStrs.length + 1} className="p-8 text-center text-muted-foreground">
+                  No team members found.
+                </td>
+              </tr>
+            ) : (
+              members.map((member) => {
+                const memberRecords = matrix.get(member._id);
+                return (
+                  <tr
+                    key={member._id}
+                    className="border-t border-border hover:bg-muted/30 transition-colors"
+                  >
+                    <td className="p-2.5 font-medium sticky left-0 bg-background z-10">
+                      <div className="flex items-center gap-2">
+                        <span className="w-6 h-6 rounded-full bg-primary/10 flex items-center justify-center text-[10px] font-bold text-primary flex-shrink-0">
+                          {member.name.charAt(0)}
+                        </span>
+                        <span className="truncate max-w-[120px]">
+                          {member.name}
+                        </span>
+                      </div>
+                    </td>
+                    {dateStrs.map((ds) => {
+                      const status = memberRecords?.get(ds);
+                      return (
+                        <td
+                          key={ds}
+                          className={cn(
+                            "p-2 text-center",
+                            ds === format(new Date(), "yyyy-MM-dd") &&
+                              "bg-primary/[0.03]"
+                          )}
+                        >
+                          {status ? (
+                            <span className="flex justify-center">
+                              {statusIcon(status)}
+                            </span>
+                          ) : (
+                            <span className="text-muted-foreground/30">
+                              &ndash;
+                            </span>
+                          )}
+                        </td>
+                      );
+                    })}
+                  </tr>
+                );
+              })
+            )}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 }

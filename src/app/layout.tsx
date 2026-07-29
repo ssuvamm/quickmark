@@ -16,8 +16,8 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "QuickMark — Attendance in Seconds",
-  description: "Minimal attendance tracking for small teams. Open, tap, done.",
+  title: "QuickMark HRMS — Attendance, Time Off & More",
+  description: "HRMS for small teams. Attendance tracking, calendar, time-off requests, and holiday management.",
   icons: {
     icon: "/quickmark.png",
   },
@@ -34,12 +34,7 @@ export default function RootLayout({
         className={`${geistSans.variable} ${geistMono.variable} antialiased bg-background text-foreground`}
       >
         <ConvexClientProvider>
-          <ThemeProvider
-            attribute="class"
-            defaultTheme="light"
-            enableSystem
-            disableTransitionOnChange
-          >
+          <ThemeProvider>
             {children}
             <Toaster richColors position="top-center" duration={2000} />
           </ThemeProvider>

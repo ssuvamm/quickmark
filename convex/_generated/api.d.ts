@@ -9,7 +9,11 @@
  */
 
 import type * as attendance from "../attendance.js";
+import type * as holidays from "../holidays.js";
 import type * as members from "../members.js";
+import type * as settings from "../settings.js";
+import type * as tenants from "../tenants.js";
+import type * as timeoff from "../timeoff.js";
 
 import type {
   ApiFromModules,
@@ -19,7 +23,11 @@ import type {
 
 declare const fullApi: ApiFromModules<{
   attendance: typeof attendance;
+  holidays: typeof holidays;
   members: typeof members;
+  settings: typeof settings;
+  tenants: typeof tenants;
+  timeoff: typeof timeoff;
 }>;
 
 /**

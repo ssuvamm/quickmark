@@ -1,427 +1,296 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useMemo } from "react";
 import { useQuery, useMutation } from "convex/react";
 import { api } from "../../convex/_generated/api";
 import { cn } from "@/lib/utils";
-import { Check, X, Clock, CheckCheck, Users } from "lucide-react";
-import { format, isToday, subDays, addDays } from "date-fns";
+import { format, parseISO } from "date-fns";
+import { useAppStore, isAdmin } from "@/lib/store";
+import { toast } from "sonner";
+import { Check, X, Clock, ArrowLeft, ArrowRight, Trash2, Sparkles, Loader2 } from "lucide-react";
 
-type Status = "present" | "absent" | "late";
+export function AttendanceList({ tenantId }: { tenantId: any }) {
+  const selectedDate = useAppStore((s) => s.selectedDate);
+  const setSelectedDate = useAppStore((s) => s.setSelectedDate);
+  const prevDay = useAppStore((s) => s.prevDay);
+  const nextDay = useAppStore((s) => s.nextDay);
+  const goToday = useAppStore((s) => s.goToday);
 
-/* ─── Status Button ─── */
-function StatusButton({
-  status,
-  current,
-  onSelect,
-  memberIndex,
-}: {
-  status: Status;
-  current: Status | undefined;
-  onSelect: (s: Status) => void;
-  memberIndex: number;
-}) {
-  const isActive = current === status;
-
-  const config: Record<Status, { label: string; icon: typeof Check; activeClass: string; baseClass: string }> = {
-    present: {
-      label: "Present",
-      icon: Check,
-      activeClass: "bg-emerald-500 text-white shadow-md shadow-emerald-200 dark:shadow-emerald-900/40",
-      baseClass: "text-emerald-600 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/30",
-    },
-    absent: {
-      label: "Absent",
-      icon: X,
-      activeClass: "bg-red-500 text-white shadow-md shadow-red-200 dark:shadow-red-900/40",
-      baseClass: "text-red-500 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30",
-    },
-    late: {
-      label: "Late",
-      icon: Clock,
-      activeClass: "bg-amber-500 text-white shadow-md shadow-amber-200 dark:shadow-amber-900/40",
-      baseClass: "text-amber-600 dark:text-amber-400 hover:bg-amber-50 dark:hover:bg-amber-950/30",
-    },
-  };
-
-  const c = config[status];
-  const Icon = c.icon;
-
-  return (
-    <button
-      onClick={() => onSelect(status)}
-      aria-label={`${c.label} for member ${memberIndex + 1}. Keyboard shortcut: ${status === "present" ? "P" : status === "absent" ? "A" : "L"}`}
-      className={cn(
-        "flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-sm font-medium transition-all duration-150 cursor-pointer select-none min-w-18",
-        "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
-        "active:scale-95",
-        isActive ? c.activeClass : c.baseClass
-      )}
-    >
-      <Icon className="w-4 h-4" />
-      <span className="hidden sm:inline">{c.label}</span>
-    </button>
-  );
-}
-
-/* ─── Attendance Row ─── */
-function AttendanceRow({
-  member,
-  index,
-  isFocused,
-  onFocus,
-  statusForDate,
-  defaultStatus,
-  onMark,
-}: {
-  member: { _id: any; name: string; role?: string };
-  index: number;
-  isFocused: boolean;
-  onFocus: () => void;
-  statusForDate: Status | undefined;
-  defaultStatus: Status;
-  onMark: (memberId: any, status: Status) => void;
-}) {
-  const status = statusForDate ?? defaultStatus;
-
-  return (
-    <div
-      onClick={onFocus}
-      className={cn(
-        "flex items-center justify-between gap-3 p-3 rounded-2xl transition-all duration-200 cursor-pointer group",
-        "bg-card border border-border",
-        isFocused
-          ? "ring-2 ring-primary/40 shadow-sm border-primary/30"
-          : "hover:border-primary/20 hover:shadow-sm"
-      )}
-    >
-      {/* Member Info */}
-      <div className="flex items-center gap-3 min-w-0 flex-1">
-        <div className="flex items-center justify-center w-9 h-9 rounded-full bg-primary/10 text-primary font-semibold text-sm shrink-0">
-          {member.name.charAt(0).toUpperCase()}
-        </div>
-        <div className="min-w-0">
-          <p className="font-medium text-sm truncate">{member.name}</p>
-          {member.role && (
-            <p className="text-xs text-muted-foreground truncate">{member.role}</p>
-          )}
-        </div>
-      </div>
-
-      {/* Status Buttons */}
-      <div className="flex items-center gap-1.5 shrink-0">
-        <StatusButton
-          status="present"
-          current={status}
-          onSelect={() => onMark(member._id, "present")}
-          memberIndex={index}
-        />
-        <StatusButton
-          status="absent"
-          current={status}
-          onSelect={() => onMark(member._id, "absent")}
-          memberIndex={index}
-        />
-        <StatusButton
-          status="late"
-          current={status}
-          onSelect={() => onMark(member._id, "late")}
-          memberIndex={index}
-        />
-      </div>
-    </div>
-  );
-}
-
-/* ─── Quick Summary Badge ─── */
-function QuickSummary({
-  members,
-  selectedDate,
-  attendanceRecords,
-}: {
-  members: any[];
-  selectedDate: string;
-  attendanceRecords: any[];
-}) {
-  // Build lookup map
-  const lookup = new Map<string, Status>();
-  for (const rec of attendanceRecords) {
-    lookup.set(rec.memberId, rec.status);
-  }
-
-  let present = 0;
-  let absent = 0;
-  let late = 0;
-  for (const m of members) {
-    const s = lookup.get(m._id);
-    if (s === "present") present++;
-    else if (s === "absent") absent++;
-    else if (s === "late") late++;
-    else present++; // default = present
-  }
-  const unmarked = members.length - present - absent - late;
-
-  return (
-    <div className="flex items-center gap-3 text-xs font-medium">
-      <span className="flex items-center gap-1 text-emerald-600 dark:text-emerald-400">
-        <span className="w-2 h-2 rounded-full bg-emerald-500" />
-        {present}
-      </span>
-      <span className="flex items-center gap-1 text-red-500 dark:text-red-400">
-        <span className="w-2 h-2 rounded-full bg-red-500" />
-        {absent}
-      </span>
-      <span className="flex items-center gap-1 text-amber-600 dark:text-amber-400">
-        <span className="w-2 h-2 rounded-full bg-amber-500" />
-        {late}
-      </span>
-      {unmarked > 0 && (
-        <span className="flex items-center gap-1 text-muted-foreground">
-          <span className="w-2 h-2 rounded-full bg-muted-foreground/40" />
-          {unmarked} unmarked
-        </span>
-      )}
-    </div>
-  );
-}
-
-/* ─── Main Attendance List ─── */
-export function AttendanceList() {
-  const members = useQuery(api.members.getMembers);
-  const [selectedDate, setSelectedDate] = useState(() =>
-    format(new Date(), "yyyy-MM-dd")
-  );
-  const attendanceRecords = useQuery(api.attendance.getByDate, {
+  const members = useQuery(api.members.getMembers, { tenantId });
+  const attendance = useQuery(api.attendance.getByDate, {
+    tenantId,
     date: selectedDate,
   });
-  const [defaultStatus, setDefaultStatus] = useState<Status>("present");
-  const [focusedIndex, setFocusedIndex] = useState(0);
+  const markAttendance = useMutation(api.attendance.mark);
+  const markAllPresent = useMutation(api.attendance.markAllPresent);
+  const deleteRecord = useMutation(api.attendance.deleteRecord);
 
-  const markMutation = useMutation(api.attendance.mark);
-  const markAllPresentMutation = useMutation(api.attendance.markAllPresent);
+  const [markingAll, setMarkingAll] = useState(false);
+  const [markingIds, setMarkingIds] = useState<Set<string>>(new Set());
 
-  // Build status lookup map
-  const statusLookup = new Map<string, Status>();
-  if (attendanceRecords) {
-    for (const rec of attendanceRecords) {
-      statusLookup.set(rec.memberId, rec.status);
+  const isToday = selectedDate === format(new Date(), "yyyy-MM-dd");
+  const isFuture = selectedDate > format(new Date(), "yyyy-MM-dd");
+  const dayName = format(parseISO(selectedDate), "EEEE");
+  const isAdminUser = isAdmin();
+
+  // Build lookup: memberId -> status
+  const attendanceMap = useMemo(() => {
+    const map = new Map<string, string>();
+    if (attendance) {
+      for (const r of attendance) {
+        map.set(r.memberId, r.status);
+      }
     }
-  }
+    return map;
+  }, [attendance]);
 
-  const displayDate = (() => {
+  // Only show today and past dates
+  const canMark =
+    selectedDate <= format(new Date(), "yyyy-MM-dd") &&
+    selectedDate >= "2020-01-01";
+
+  async function handleMark(memberId: any, status: "present" | "absent" | "late") {
+    setMarkingIds((prev) => new Set(prev).add(memberId));
     try {
-      const d = new Date(selectedDate + "T12:00:00");
-      return { formatted: format(d, "EEEE, MMM d"), isToday: isToday(d) };
+      await markAttendance({ tenantId, memberId, date: selectedDate, status });
     } catch {
-      return { formatted: selectedDate, isToday: false };
-    }
-  })();
-
-  function prevDay() {
-    setSelectedDate(
-      format(subDays(new Date(selectedDate + "T12:00:00"), 1), "yyyy-MM-dd")
-    );
-  }
-
-  function nextDay() {
-    setSelectedDate(
-      format(addDays(new Date(selectedDate + "T12:00:00"), 1), "yyyy-MM-dd")
-    );
-  }
-
-  function goToday() {
-    setSelectedDate(format(new Date(), "yyyy-MM-dd"));
-  }
-
-  function handleMark(memberId: any, status: Status) {
-    markMutation({ memberId, date: selectedDate, status });
-  }
-
-  function handleMarkAllPresent() {
-    if (members && members.length > 0) {
-      markAllPresentMutation({
-        date: selectedDate,
-        memberIds: members.map((m) => m._id),
+      toast.error("Failed to mark attendance");
+    } finally {
+      setMarkingIds((prev) => {
+        const next = new Set(prev);
+        next.delete(memberId);
+        return next;
       });
     }
   }
 
-  // Keyboard shortcuts
-  useEffect(() => {
-    function handleKeyDown(e: KeyboardEvent) {
-      if (
-        e.target instanceof HTMLInputElement ||
-        e.target instanceof HTMLTextAreaElement
-      )
-        return;
-
-      const member = members?.[focusedIndex];
-      if (!member) return;
-
-      switch (e.key.toLowerCase()) {
-        case "p":
-          handleMark(member._id, "present");
-          break;
-        case "a":
-          handleMark(member._id, "absent");
-          break;
-        case "l":
-          handleMark(member._id, "late");
-          break;
-        case "arrowdown":
-          e.preventDefault();
-          setFocusedIndex((i) =>
-            members ? Math.min(i + 1, members.length - 1) : i
-          );
-          break;
-        case "arrowup":
-          e.preventDefault();
-          setFocusedIndex((i) => Math.max(i - 1, 0));
-          break;
-      }
+  async function handleMarkAll() {
+    if (!members) return;
+    setMarkingAll(true);
+    try {
+      await markAllPresent({
+        tenantId,
+        date: selectedDate,
+        memberIds: members.map((m) => m._id),
+      });
+      toast.success("All marked present");
+    } catch {
+      toast.error("Failed to mark all");
+    } finally {
+      setMarkingAll(false);
     }
-
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [focusedIndex, members, selectedDate]);
-
-  if (members === undefined) {
-    return null; // Loading handled by parent
   }
 
-  if (members.length === 0) {
-    return (
-      <div className="flex flex-col items-center justify-center py-20 text-center">
-        <div className="w-16 h-16 rounded-2xl bg-muted flex items-center justify-center mb-4">
-          <Users className="w-8 h-8 text-muted-foreground" />
-        </div>
-        <h3 className="font-semibold text-lg mb-1">No team members yet</h3>
-        <p className="text-muted-foreground text-sm max-w-60">
-          Add your team members first, then start marking attendance.
-        </p>
-      </div>
-    );
+  async function handleDeleteAttendance(recordId: string, memberName: string) {
+    try {
+      await deleteRecord({ id: recordId as any });
+      toast.success(`Removed attendance for ${memberName}`);
+    } catch {
+      toast.error("Failed to delete record");
+    }
   }
 
   return (
     <div className="space-y-4">
-      {/* Header */}
-      <div className="flex items-center justify-between gap-3 flex-wrap">
-        <div className="flex items-center gap-3">
-          <h2 className="text-lg font-semibold">{displayDate.formatted}</h2>
-          {displayDate.isToday && (
-            <span className="px-2 py-0.5 rounded-full bg-primary/10 text-primary text-xs font-medium">
-              Today
-            </span>
-          )}
-        </div>
-        <QuickSummary
-          members={members}
-          selectedDate={selectedDate}
-          attendanceRecords={attendanceRecords ?? []}
-        />
-      </div>
-
-      {/* Date Switcher */}
-      <div className="flex items-center justify-between p-1.5 rounded-xl bg-card border border-border">
+      {/* Date Navigator */}
+      <div className="flex items-center justify-between rounded-2xl bg-card border border-border p-3">
         <button
           onClick={prevDay}
-          className="px-3 py-1.5 rounded-lg text-sm text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
+          className="w-9 h-9 rounded-xl flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted/60 transition-all cursor-pointer"
         >
-          ← Prev
+          <ArrowLeft className="w-4 h-4" />
         </button>
-        <button
-          onClick={goToday}
-          className="px-3 py-1.5 rounded-lg text-sm font-medium text-primary hover:bg-primary/10 transition-colors"
-        >
-          Today
-        </button>
+        <div className="text-center">
+          <p className="text-lg font-semibold leading-tight">
+            {format(parseISO(selectedDate), "MMM d, yyyy")}
+          </p>
+          <p className="text-xs text-muted-foreground flex items-center justify-center gap-1">
+            {dayName}
+            {isToday && (
+              <span className="px-1.5 py-0.5 rounded-md bg-primary/10 text-primary text-[10px] font-medium">
+                Today
+              </span>
+            )}
+            {isFuture && <span className="text-amber-500 text-[10px]">Future</span>}
+          </p>
+        </div>
         <button
           onClick={nextDay}
-          className="px-3 py-1.5 rounded-lg text-sm text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
+          disabled={isToday}
+          className="w-9 h-9 rounded-xl flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted/60 transition-all disabled:opacity-30 cursor-pointer"
         >
-          Next →
+          <ArrowRight className="w-4 h-4" />
         </button>
       </div>
 
       {/* Actions */}
-      <div className="flex items-center justify-between gap-2">
-        <button
-          onClick={handleMarkAllPresent}
-          className="flex items-center gap-2 px-4 py-2 rounded-xl bg-primary text-primary-foreground text-sm font-medium hover:opacity-90 transition-all active:scale-[0.98] cursor-pointer shadow-sm shadow-primary/20"
-        >
-          <CheckCheck className="w-4 h-4" />
-          Mark All Present
-        </button>
-
-        {/* Default Status Toggle */}
-        <div className="flex items-center gap-2 text-xs text-muted-foreground">
-          <span>Default:</span>
+      {canMark && members && members.length > 0 && (
+        <div className="flex gap-2">
           <button
-            onClick={() => setDefaultStatus("present")}
+            onClick={goToday}
             className={cn(
-              "px-2 py-1 rounded-lg text-xs font-medium transition-colors cursor-pointer",
-              defaultStatus === "present"
-                ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400"
-                : "hover:bg-muted"
+              "px-3 py-1.5 rounded-xl text-xs font-medium transition-all cursor-pointer",
+              isToday
+                ? "bg-primary/10 text-primary"
+                : "bg-card border border-border text-muted-foreground hover:text-foreground"
             )}
           >
-            Present
+            Today
           </button>
           <button
-            onClick={() => setDefaultStatus("absent")}
-            className={cn(
-              "px-2 py-1 rounded-lg text-xs font-medium transition-colors cursor-pointer",
-              defaultStatus === "absent"
-                ? "bg-red-500/15 text-red-600 dark:text-red-400"
-                : "hover:bg-muted"
-            )}
+            onClick={handleMarkAll}
+            disabled={markingAll}
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-card border border-border text-xs font-medium text-muted-foreground hover:text-foreground transition-all disabled:opacity-50 cursor-pointer"
           >
-            Absent
+            {markingAll ? (
+              <Loader2 className="w-3 h-3 animate-spin" />
+            ) : (
+              <Sparkles className="w-3 h-3" />
+            )}
+            Mark All Present
           </button>
         </div>
-      </div>
+      )}
 
-      {/* Keyboard hint */}
-      <div className="hidden md:flex items-center gap-4 text-xs text-muted-foreground px-1">
-        <span className="flex items-center gap-1">
-          <kbd className="px-1.5 py-0.5 rounded bg-muted border border-border font-mono text-[10px]">↑↓</kbd>
-          Navigate
-        </span>
-        <span className="flex items-center gap-1">
-          <kbd className="px-1.5 py-0.5 rounded bg-muted border border-border font-mono text-[10px]">P</kbd>
-          Present
-        </span>
-        <span className="flex items-center gap-1">
-          <kbd className="px-1.5 py-0.5 rounded bg-muted border border-border font-mono text-[10px]">A</kbd>
-          Absent
-        </span>
-        <span className="flex items-center gap-1">
-          <kbd className="px-1.5 py-0.5 rounded bg-muted border border-border font-mono text-[10px]">L</kbd>
-          Late
-        </span>
-      </div>
+      {/* Info for future dates */}
+      {isFuture && (
+        <div className="p-4 rounded-2xl bg-card border border-border text-center">
+          <Clock className="w-8 h-8 text-muted-foreground mx-auto mb-2" />
+          <p className="text-sm text-muted-foreground">
+            Can&apos;t mark attendance for future dates.
+          </p>
+        </div>
+      )}
 
-      {/* Attendance Rows */}
-      <div className="space-y-2">
-        {members.map((member, index) => (
-          <AttendanceRow
-            key={member._id}
-            member={member}
-            index={index}
-            isFocused={index === focusedIndex}
-            onFocus={() => setFocusedIndex(index)}
-            statusForDate={statusLookup.get(member._id)}
-            defaultStatus={defaultStatus}
-            onMark={handleMark}
-          />
-        ))}
-      </div>
+      {/* Member list */}
+      {members === undefined ? (
+        <div className="space-y-2">
+          {Array.from({ length: 6 }).map((_, i) => (
+            <div
+              key={i}
+              className="h-16 rounded-2xl bg-card border border-border animate-pulse"
+            />
+          ))}
+        </div>
+      ) : members.length === 0 ? (
+        <div className="p-8 rounded-2xl bg-card border border-border text-center">
+          <p className="text-sm text-muted-foreground">
+            No team members yet. Add some in the Team tab.
+          </p>
+        </div>
+      ) : (
+        <div className="space-y-2">
+          {members.map((member) => {
+            const currentStatus = attendanceMap.get(member._id);
+            const isLoading = markingIds.has(member._id);
+            return (
+              <div
+                key={member._id}
+                className={cn(
+                  "flex items-center gap-2 p-3 rounded-2xl border border-border transition-colors",
+                  currentStatus === "present" && "border-emerald-200 dark:border-emerald-900/30 bg-emerald-50/50 dark:bg-emerald-950/10",
+                  currentStatus === "absent" && "border-red-200 dark:border-red-900/30 bg-red-50/50 dark:bg-red-950/10",
+                  currentStatus === "late" && "border-amber-200 dark:border-amber-900/30 bg-amber-50/50 dark:bg-amber-950/10",
+                  !currentStatus && "bg-card"
+                )}
+              >
+                <div className="flex-1 min-w-0">
+                  <p className="font-medium text-sm truncate">{member.name}</p>
+                  <p className="text-xs text-muted-foreground truncate">
+                    {currentStatus
+                      ? currentStatus.charAt(0).toUpperCase() + currentStatus.slice(1)
+                      : "Not marked"}
+                  </p>
+                </div>
 
-      {/* Footer hint */}
-      <p className="text-center text-xs text-muted-foreground pt-2">
-        Auto-saved instantly • No submit needed
-      </p>
+                {/* Status buttons (only if can mark) */}
+                {canMark && (
+                  <div className="flex items-center gap-1.5 flex-shrink-0">
+                    <button
+                      onClick={() => handleMark(member._id, "present")}
+                      disabled={isLoading}
+                      className={cn(
+                        "w-9 h-9 rounded-xl flex items-center justify-center transition-all cursor-pointer disabled:opacity-50",
+                        currentStatus === "present"
+                          ? "bg-emerald-100 dark:bg-emerald-900/40 text-emerald-600 dark:text-emerald-400"
+                          : "text-muted-foreground hover:text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-950/20"
+                      )}
+                      title="Present"
+                    >
+                      <Check className="w-4 h-4" />
+                    </button>
+                    <button
+                      onClick={() => handleMark(member._id, "late")}
+                      disabled={isLoading}
+                      className={cn(
+                        "w-9 h-9 rounded-xl flex items-center justify-center transition-all cursor-pointer disabled:opacity-50",
+                        currentStatus === "late"
+                          ? "bg-amber-100 dark:bg-amber-900/40 text-amber-600 dark:text-amber-400"
+                          : "text-muted-foreground hover:text-amber-600 hover:bg-amber-50 dark:hover:bg-amber-950/20"
+                      )}
+                      title="Late"
+                    >
+                      <Clock className="w-4 h-4" />
+                    </button>
+                    <button
+                      onClick={() => handleMark(member._id, "absent")}
+                      disabled={isLoading}
+                      className={cn(
+                        "w-9 h-9 rounded-xl flex items-center justify-center transition-all cursor-pointer disabled:opacity-50",
+                        currentStatus === "absent"
+                          ? "bg-red-100 dark:bg-red-900/40 text-red-600 dark:text-red-400"
+                          : "text-muted-foreground hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/20"
+                      )}
+                      title="Absent"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+
+                    {/* Admin delete */}
+                    {isAdminUser && currentStatus && (
+                      <button
+                        onClick={() =>
+                          handleDeleteAttendance(
+                            attendance?.find((r) => r.memberId === member._id)?._id ?? "",
+                            member.name
+                          )
+                        }
+                        disabled={isLoading}
+                        className="w-9 h-9 rounded-xl flex items-center justify-center text-muted-foreground hover:text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/20 transition-all cursor-pointer disabled:opacity-50"
+                        title="Delete attendance record"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Summary */}
+      {attendance && members && (
+        <div className="flex items-center justify-around p-3 rounded-2xl bg-card border border-border text-xs text-muted-foreground">
+          <span className="flex items-center gap-1">
+            <Check className="w-3 h-3 text-emerald-500" />{" "}
+            {attendance.filter((r) => r.status === "present").length}
+          </span>
+          <span className="flex items-center gap-1">
+            <Clock className="w-3 h-3 text-amber-500" />{" "}
+            {attendance.filter((r) => r.status === "late").length}
+          </span>
+          <span className="flex items-center gap-1">
+            <X className="w-3 h-3 text-red-500" />{" "}
+            {attendance.filter((r) => r.status === "absent").length}
+          </span>
+          <span className="text-muted-foreground/50">|</span>
+          <span>
+            {attendance.length} / {members.length} marked
+          </span>
+        </div>
+      )}
     </div>
   );
 }

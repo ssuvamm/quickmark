@@ -1,28 +1,43 @@
 import { query, mutation } from "./_generated/server";
 import { v } from "convex/values";
 
-// Get all team members ordered by their order field
+// Get all team members for a tenant, ordered by order field
 export const getMembers = query({
-  args: {},
-  handler: async (ctx) => {
-    return await ctx.db.query("members").order("asc").collect();
+  args: {
+    tenantId: v.id("tenants"),
+  },
+  handler: async (ctx, args) => {
+    return await ctx.db
+      .query("members")
+      .withIndex("by_tenant_order", (q) => q.eq("tenantId", args.tenantId))
+      .collect();
   },
 });
 
 // Add a new team member
 export const addMember = mutation({
   args: {
+    tenantId: v.id("tenants"),
     name: v.string(),
-    role: v.optional(v.string()),
+    role: v.optional(v.union(v.literal("admin"), v.literal("member"))),
+    email: v.optional(v.string()),
+    department: v.optional(v.string()),
+    hireDate: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
-    // Get current max order
-    const members = await ctx.db.query("members").collect();
+    const members = await ctx.db
+      .query("members")
+      .withIndex("by_tenant", (q) => q.eq("tenantId", args.tenantId))
+      .collect();
     const maxOrder = members.reduce((max, m) => Math.max(max, m.order), -1);
 
     return await ctx.db.insert("members", {
+      tenantId: args.tenantId,
       name: args.name,
-      role: args.role,
+      role: args.role ?? "member",
+      email: args.email,
+      department: args.department,
+      hireDate: args.hireDate,
       order: maxOrder + 1,
     });
   },
@@ -33,7 +48,10 @@ export const updateMember = mutation({
   args: {
     id: v.id("members"),
     name: v.string(),
-    role: v.optional(v.string()),
+    role: v.optional(v.union(v.literal("admin"), v.literal("member"))),
+    email: v.optional(v.string()),
+    department: v.optional(v.string()),
+    hireDate: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
     const { id, ...rest } = args;
@@ -47,17 +65,20 @@ export const deleteMember = mutation({
     id: v.id("members"),
   },
   handler: async (ctx, args) => {
-    // Delete all attendance records for this member
+    const member = await ctx.db.get(args.id);
+    if (!member) throw new Error("Member not found");
+
     const records = await ctx.db
       .query("attendance")
-      .withIndex("by_member_date", (q) => q.eq("memberId", args.id))
+      .withIndex("by_tenant_member_date", (q) =>
+        q.eq("tenantId", member.tenantId).eq("memberId", args.id)
+      )
       .collect();
 
     for (const record of records) {
       await ctx.db.delete(record._id);
     }
 
-    // Delete the member
     await ctx.db.delete(args.id);
   },
 });

@@ -1,160 +1,131 @@
 "use client";
 
-import { useState, useEffect, useRef, useMemo } from "react";
+import { useState, useRef, useEffect } from "react";
 import { useQuery, useMutation } from "convex/react";
 import { api } from "../../convex/_generated/api";
 import { cn } from "@/lib/utils";
-import { Plus, Pencil, Trash2, X, Check, UserPlus } from "lucide-react";
+import { useAppStore, isAdmin } from "@/lib/store";
 import { toast } from "sonner";
+import {
+  Pencil,
+  Trash2,
+  Plus,
+  UserPlus,
+  Shield,
+  User,
+} from "lucide-react";
 
-function MemberRow({
-  member,
-  onEdit,
-  onDelete,
-  memberSummary,
-}: {
-  member: { _id: any; name: string; role?: string };
-  onEdit: (m: typeof member) => void;
-  onDelete: (m: typeof member) => void;
-  memberSummary: { percentage: number };
-}) {
-  return (
-    <div className="flex items-center justify-between gap-3 p-3 rounded-2xl bg-card border border-border hover:border-primary/20 hover:shadow-sm transition-all duration-200 group">
-      <div className="flex items-center gap-3 min-w-0 flex-1">
-        <div className="flex items-center justify-center w-9 h-9 rounded-full bg-primary/10 text-primary font-semibold text-sm shrink-0">
-          {member.name.charAt(0).toUpperCase()}
-        </div>
-        <div className="min-w-0">
-          <p className="font-medium text-sm truncate">{member.name}</p>
-          <div className="flex items-center gap-2">
-            {member.role && (
-              <span className="text-xs text-muted-foreground">{member.role}</span>
-            )}
-            <span className="text-xs text-muted-foreground">
-              {memberSummary.percentage}% attendance
-            </span>
-          </div>
-        </div>
-      </div>
-      <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-        <button
-          onClick={() => onEdit(member)}
-          className="p-2 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted transition-colors cursor-pointer"
-          aria-label={`Edit ${member.name}`}
-        >
-          <Pencil className="w-3.5 h-3.5" />
-        </button>
-        <button
-          onClick={() => onDelete(member)}
-          className="p-2 rounded-lg text-muted-foreground hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-950/30 transition-colors cursor-pointer"
-          aria-label={`Delete ${member.name}`}
-        >
-          <Trash2 className="w-3.5 h-3.5" />
-        </button>
-      </div>
-    </div>
-  );
-}
+export function TeamManager({ tenantId }: { tenantId: any }) {
+  const currentMember = useAppStore((s) => s.currentMember);
+  const members = useQuery(api.members.getMembers, { tenantId });
+  const addMemberMut = useMutation(api.members.addMember);
+  const updateMemberMut = useMutation(api.members.updateMember);
+  const deleteMemberMut = useMutation(api.members.deleteMember);
 
-export function TeamManager() {
-  const members = useQuery(api.members.getMembers);
-  const allAttendance = useQuery(api.attendance.getAll);
-
-  const addMemberMutation = useMutation(api.members.addMember);
-  const updateMemberMutation = useMutation(api.members.updateMember);
-  const deleteMemberMutation = useMutation(api.members.deleteMember);
-
+  // Form state
   const [showForm, setShowForm] = useState(false);
-  const [editingMember, setEditingMember] = useState<{ _id: any; name: string; role?: string } | null>(null);
+  const [editingMember, setEditingMember] = useState<{
+    _id: any;
+    name: string;
+    role?: string;
+    email?: string;
+    department?: string;
+    hireDate?: string;
+  } | null>(null);
   const [name, setName] = useState("");
-  const [role, setRole] = useState("");
-  const [deleteTarget, setDeleteTarget] = useState<{ _id: any; name: string; role?: string } | null>(null);
-  const inputRef = useRef<HTMLInputElement>(null);
-
-  // Calculate member summaries from all attendance records
-  const memberSummaries = useMemo(() => {
-    if (!members || !allAttendance) return new Map<string, { present: number; absent: number; late: number; total: number; percentage: number }>();
-
-    const summaries = new Map<string, { present: number; absent: number; late: number; total: number; percentage: number }>();
-
-    // Initialize all members
-    for (const m of members) {
-      summaries.set(m._id, { present: 0, absent: 0, late: 0, total: 0, percentage: 0 });
-    }
-
-    // Tally attendance records
-    for (const rec of allAttendance) {
-      const summary = summaries.get(rec.memberId);
-      if (summary) {
-        summary.total++;
-        if (rec.status === "present") summary.present++;
-        else if (rec.status === "absent") summary.absent++;
-        else if (rec.status === "late") summary.late++;
-      }
-    }
-
-    // Calculate percentages
-    for (const [id, summary] of summaries) {
-      summary.percentage = summary.total > 0 ? Math.round((summary.present / summary.total) * 100) : 0;
-    }
-
-    return summaries;
-  }, [members, allAttendance]);
+  const [role, setRole] = useState("member");
+  const [email, setEmail] = useState("");
+  const [department, setDepartment] = useState("");
+  const [hireDate, setHireDate] = useState("");
+  const nameInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    if (showForm && inputRef.current) {
-      inputRef.current.focus();
-    }
-  }, [showForm, editingMember]);
+    if (showForm) nameInputRef.current?.focus();
+  }, [showForm]);
 
   function openAdd() {
     setEditingMember(null);
     setName("");
     setRole("");
+    setEmail("");
+    setDepartment("");
+    setHireDate("");
     setShowForm(true);
   }
 
-  function openEdit(m: { _id: any; name: string; role?: string }) {
+  function openEdit(m: {
+    _id: any;
+    name: string;
+    role?: string;
+    email?: string;
+    department?: string;
+    hireDate?: string;
+  }) {
     setEditingMember(m);
     setName(m.name);
     setRole(m.role ?? "");
+    setEmail(m.email ?? "");
+    setDepartment(m.department ?? "");
+    setHireDate(m.hireDate ?? "");
     setShowForm(true);
   }
 
-  function handleSave() {
+  async function handleDelete(member: {
+    _id: any;
+    name: string;
+    role?: string;
+  }) {
+    if (member._id === currentMember?._id) {
+      toast.error("You can't delete yourself");
+      return;
+    }
+    deleteMemberMut({ id: member._id });
+    toast.success(`Removed ${member.name}`);
+  }
+
+  async function handleSave() {
     const trimmed = name.trim();
     if (!trimmed) {
       toast.error("Name is required");
       return;
     }
-    if (editingMember) {
-      updateMemberMutation({ id: editingMember._id, name: trimmed, role: role.trim() || undefined });
-      toast.success(`${trimmed} updated`);
-    } else {
-      addMemberMutation({ name: trimmed, role: role.trim() || undefined });
-      toast.success(`${trimmed} added to team`);
+    try {
+      if (editingMember) {
+        await updateMemberMut({
+          id: editingMember._id,
+          name: trimmed,
+          role: role,
+          email: email || undefined,
+          department: department || undefined,
+          hireDate: hireDate || undefined,
+        });
+        toast.success("Member updated");
+      } else {
+        await addMemberMut({
+          tenantId,
+          name: trimmed,
+          role: role,
+          email: email || undefined,
+          department: department || undefined,
+          hireDate: hireDate || undefined,
+        });
+        toast.success("Member added");
+      }
+      setShowForm(false);
+    } catch {
+      toast.error("Failed to save member");
     }
-    setShowForm(false);
-    setName("");
-    setRole("");
   }
 
-  function handleDelete(m: { _id: any; name: string }) {
-    deleteMemberMutation({ id: m._id });
-    toast.success(`${m.name} removed`);
-    setDeleteTarget(null);
-  }
-
-  function handleCancel() {
-    setShowForm(false);
-    setEditingMember(null);
-    setName("");
-    setRole("");
-  }
-
-  if (members === undefined) {
-    return null; // Loading handled by parent
-  }
+  // Summary: count by department
+  const deptSummary = members?.reduce(
+    (acc, m) => {
+      const dept = m.department || "Unassigned";
+      acc[dept] = (acc[dept] || 0) + 1;
+      return acc;
+    },
+    {} as Record<string, number>
+  );
 
   return (
     <div className="space-y-4">
@@ -163,128 +134,199 @@ export function TeamManager() {
         <div>
           <h2 className="text-lg font-semibold">Team Members</h2>
           <p className="text-sm text-muted-foreground">
-            {members.length} {members.length === 1 ? "member" : "members"}
+            {members?.length ?? 0} member{members?.length !== 1 ? "s" : ""}
           </p>
         </div>
         <button
           onClick={openAdd}
-          className="flex items-center gap-2 px-4 py-2 rounded-xl bg-primary text-primary-foreground text-sm font-medium hover:opacity-90 transition-all active:scale-[0.98] cursor-pointer shadow-sm shadow-primary/20"
+          className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-primary text-primary-foreground text-sm font-medium hover:opacity-90 transition-all cursor-pointer"
         >
-          <Plus className="w-4 h-4" />
+          <UserPlus className="w-4 h-4" />
           Add Member
         </button>
       </div>
 
       {/* Add/Edit Form */}
       {showForm && (
-        <div className="p-4 rounded-2xl bg-card border-2 border-primary/30 shadow-sm space-y-3 animate-in fade-in slide-in-from-top-2 duration-200">
-          <h3 className="font-medium text-sm">
-            {editingMember ? "Edit Member" : "New Member"}
-          </h3>
+        <div className="rounded-2xl bg-card border border-border p-4 space-y-3 animate-in fade-in slide-in-from-top-2">
           <div className="grid gap-3 sm:grid-cols-2">
             <div>
-              <label className="text-xs text-muted-foreground mb-1 block">Name *</label>
+              <label className="text-xs text-muted-foreground mb-1 block">
+                Name *
+              </label>
               <input
-                ref={inputRef}
+                ref={nameInputRef}
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") handleSave();
-                  if (e.key === "Escape") handleCancel();
-                }}
-                placeholder="e.g. Alex Chen"
-                className="w-full px-3 py-2 rounded-xl bg-background border border-border text-sm placeholder:text-muted-foreground/60 focus:outline-none focus:ring-2 focus:ring-primary/40 transition-all"
+                placeholder="Full name"
+                onKeyDown={(e) => e.key === "Enter" && handleSave()}
+                className="w-full px-3 py-2 rounded-xl bg-background border border-border text-sm focus:outline-none focus:ring-2 focus:ring-primary/40 transition-all"
               />
             </div>
             <div>
-              <label className="text-xs text-muted-foreground mb-1 block">Role (optional)</label>
-              <input
+              <label className="text-xs text-muted-foreground mb-1 block">
+                Permission Role
+              </label>
+              <select
                 value={role}
                 onChange={(e) => setRole(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") handleSave();
-                  if (e.key === "Escape") handleCancel();
-                }}
-                placeholder="e.g. Developer"
-                className="w-full px-3 py-2 rounded-xl bg-background border border-border text-sm placeholder:text-muted-foreground/60 focus:outline-none focus:ring-2 focus:ring-primary/40 transition-all"
+                className="w-full px-3 py-2.5 rounded-xl bg-background border border-border text-sm focus:outline-none focus:ring-2 focus:ring-primary/40 transition-all"
+              >
+                <option value="member">Member</option>
+                <option value="admin">Admin</option>
+              </select>
+              <p className="text-[10px] text-muted-foreground mt-1">
+                Admins can approve time-off, manage holidays, and configure settings.
+              </p>
+            </div>
+            <div>
+              <label className="text-xs text-muted-foreground mb-1 block">
+                Email
+              </label>
+              <input
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="e.g. name@company.com"
+                type="email"
+                className="w-full px-3 py-2 rounded-xl bg-background border border-border text-sm focus:outline-none focus:ring-2 focus:ring-primary/40 transition-all"
+              />
+            </div>
+            <div>
+              <label className="text-xs text-muted-foreground mb-1 block">
+                Department
+              </label>
+              <input
+                value={department}
+                onChange={(e) => setDepartment(e.target.value)}
+                placeholder="e.g. Engineering"
+                className="w-full px-3 py-2 rounded-xl bg-background border border-border text-sm focus:outline-none focus:ring-2 focus:ring-primary/40 transition-all"
+              />
+            </div>
+            <div>
+              <label className="text-xs text-muted-foreground mb-1 block">
+                Hire Date
+              </label>
+              <input
+                value={hireDate}
+                onChange={(e) => setHireDate(e.target.value)}
+                type="date"
+                className="w-full px-3 py-2 rounded-xl bg-background border border-border text-sm focus:outline-none focus:ring-2 focus:ring-primary/40 transition-all"
               />
             </div>
           </div>
-          <div className="flex items-center gap-2 justify-end">
+          <div className="flex justify-end gap-2 pt-2">
             <button
-              onClick={handleCancel}
-              className="px-3 py-1.5 rounded-lg text-sm text-muted-foreground hover:text-foreground hover:bg-muted transition-colors cursor-pointer"
+              onClick={() => setShowForm(false)}
+              className="px-4 py-2 rounded-xl bg-muted/60 text-sm font-medium hover:bg-muted transition-all cursor-pointer"
             >
               Cancel
             </button>
             <button
               onClick={handleSave}
-              className="flex items-center gap-1.5 px-4 py-1.5 rounded-lg bg-primary text-primary-foreground text-sm font-medium hover:opacity-90 transition-all active:scale-[0.98] cursor-pointer"
+              className="px-4 py-2 rounded-xl bg-primary text-primary-foreground text-sm font-medium hover:opacity-90 transition-all cursor-pointer"
             >
-              <Check className="w-3.5 h-3.5" />
-              {editingMember ? "Save" : "Add"}
+              {editingMember ? "Update" : "Add Member"}
             </button>
           </div>
         </div>
       )}
 
-      {/* Member List */}
-      {members.length === 0 ? (
-        <div className="flex flex-col items-center justify-center py-16 text-center">
-          <div className="w-16 h-16 rounded-2xl bg-muted flex items-center justify-center mb-4">
-            <UserPlus className="w-8 h-8 text-muted-foreground" />
-          </div>
-          <h3 className="font-semibold text-lg mb-1">No team members</h3>
-          <p className="text-muted-foreground text-sm max-w-65">
-            Add your first team member to get started with attendance tracking.
-          </p>
-        </div>
-      ) : (
-        <div className="space-y-2">
-          {members.map((member) => (
-            <MemberRow
-              key={member._id}
-              member={member}
-              onEdit={openEdit}
-              onDelete={setDeleteTarget}
-              memberSummary={memberSummaries.get(member._id) ?? { present: 0, absent: 0, late: 0, total: 0, percentage: 0 }}
-            />
+      {/* Department summary */}
+      {deptSummary && Object.keys(deptSummary).length > 0 && (
+        <div className="flex flex-wrap gap-2">
+          {Object.entries(deptSummary).map(([dept, count]) => (
+            <span
+              key={dept}
+              className="px-2.5 py-1 rounded-xl bg-muted/60 text-xs text-muted-foreground"
+            >
+              {dept}: {count}
+            </span>
           ))}
         </div>
       )}
 
-      {/* Delete Confirmation */}
-      {deleteTarget && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 animate-in fade-in duration-150">
-          <div className="w-full max-w-sm p-5 rounded-2xl bg-card border border-border shadow-xl space-y-4 animate-in zoom-in-95 fade-in duration-200">
-            <div className="flex items-center justify-between">
-              <h3 className="font-semibold">Remove Member</h3>
-              <button
-                onClick={() => setDeleteTarget(null)}
-                className="p-1 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted transition-colors cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
+      {/* Member list */}
+      {members === undefined ? (
+        <div className="space-y-2">
+          {Array.from({ length: 5 }).map((_, i) => (
+            <div
+              key={i}
+              className="h-16 rounded-2xl bg-card border border-border animate-pulse"
+            />
+          ))}
+        </div>
+      ) : members.length === 0 ? (
+        <div className="p-8 rounded-2xl bg-card border border-border text-center">
+          <p className="text-sm text-muted-foreground">
+            No members yet. Add your first team member!
+          </p>
+        </div>
+      ) : (
+        <div className="space-y-1">
+          {members.map((member) => (
+            <div
+              key={member._id}
+              className={cn(
+                "flex items-center gap-3 p-3 rounded-2xl border border-border bg-card transition-colors",
+                member._id === currentMember?._id && "border-primary/30"
+              )}
+            >
+              {/* Avatar */}
+              <div className="w-10 h-10 rounded-full bg-gradient-to-br from-primary/20 to-primary/10 flex items-center justify-center text-primary font-bold text-sm flex-shrink-0">
+                {member.name.charAt(0).toUpperCase()}
+              </div>
+
+              {/* Info */}
+              <div className="flex-1 min-w-0">
+                <div className="flex items-center gap-2">
+                  <p className="font-medium text-sm truncate">
+                    {member.name}
+                  </p>
+                  {member._id === currentMember?._id && (
+                    <span className="px-1.5 py-0.5 rounded-md bg-primary/10 text-primary text-[10px] font-medium">
+                      You
+                    </span>
+                  )}
+                  {member.role === "admin" && (
+                    <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-400 text-[10px] font-medium">
+                      <Shield className="w-2.5 h-2.5" />
+                      Admin
+                    </span>
+                  )}
+                </div>
+                <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                  {member.role && member.role !== "admin" && member.role !== "member" && (
+                    <span>{member.role}</span>
+                  )}
+                  {member.department && (
+                    <>
+                      {member.role && member.role !== "admin" && member.role !== "member" && <span>·</span>}
+                      <span>{member.department}</span>
+                    </>
+                  )}
+                </div>
+              </div>
+
+              {/* Actions (admin only) */}
+              <div className="flex items-center gap-1">
+                <button
+                  onClick={() => openEdit(member)}
+                  className="w-8 h-8 rounded-xl flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted/60 transition-all cursor-pointer"
+                  title="Edit"
+                >
+                  <Pencil className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  onClick={() => handleDelete(member)}
+                  disabled={member._id === currentMember?._id}
+                  className="w-8 h-8 rounded-xl flex items-center justify-center text-muted-foreground hover:text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/20 transition-all disabled:opacity-30 cursor-pointer"
+                  title="Delete"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              </div>
             </div>
-            <p className="text-sm text-muted-foreground">
-              Remove <span className="font-medium text-foreground">{deleteTarget.name}</span> from the team?
-              All their attendance records will be deleted too.
-            </p>
-            <div className="flex items-center gap-2 justify-end">
-              <button
-                onClick={() => setDeleteTarget(null)}
-                className="px-3 py-1.5 rounded-lg text-sm text-muted-foreground hover:text-foreground hover:bg-muted transition-colors cursor-pointer"
-              >
-                Cancel
-              </button>
-              <button
-                onClick={() => handleDelete(deleteTarget)}
-                className="px-4 py-1.5 rounded-lg bg-red-500 text-white text-sm font-medium hover:bg-red-600 transition-colors active:scale-[0.98] cursor-pointer"
-              >
-                Remove
-              </button>
-            </div>
-          </div>
+          ))}
         </div>
       )}
     </div>
