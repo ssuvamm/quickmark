@@ -27,13 +27,21 @@ import {
 type ViewMode = "day" | "week" | "month";
 
 export function HistoryView({ tenantId }: { tenantId: any }) {
+  const currentMember = useAppStore((s) => s.currentMember);
+  const isAdminUser = currentMember?.role === "admin";
+
   const [viewMode, setViewMode] = useState<ViewMode>("week");
   const [viewDate, setViewDate] = useState(new Date());
-  const [memberFilter, setMemberFilter] = useState<string>("all");
+  const [memberFilter, setMemberFilter] = useState<string>(
+    isAdminUser ? "all" : (currentMember?._id ?? "all")
+  );
   const [statusFilter, setStatusFilter] = useState<string>("all");
 
   const members = useQuery(api.members.getMembers, { tenantId });
-  const allRecords = useQuery(api.attendance.getAll, { tenantId });
+  const allRecords = useQuery(api.attendance.getAll, {
+    tenantId,
+    memberId: isAdminUser ? undefined : currentMember?._id,
+  });
 
   // Compute date range based on view mode
   const { startDate, endDate, dateRange } = useMemo(() => {
@@ -221,18 +229,20 @@ export function HistoryView({ tenantId }: { tenantId: any }) {
       {/* Filters */}
       <div className="flex items-center gap-2 flex-wrap">
         <Filter className="w-3.5 h-3.5 text-muted-foreground" />
-        <select
-          value={memberFilter}
-          onChange={(e) => setMemberFilter(e.target.value)}
-          className="px-2.5 py-1.5 rounded-xl bg-card border border-border text-xs focus:outline-none focus:ring-2 focus:ring-primary/40 cursor-pointer"
-        >
-          <option value="all">All Members</option>
-          {members?.map((m) => (
-            <option key={m._id} value={m._id}>
-              {m.name}
-            </option>
-          ))}
-        </select>
+        {isAdminUser && (
+          <select
+            value={memberFilter}
+            onChange={(e) => setMemberFilter(e.target.value)}
+            className="px-2.5 py-1.5 rounded-xl bg-card border border-border text-xs focus:outline-none focus:ring-2 focus:ring-primary/40 cursor-pointer"
+          >
+            <option value="all">All Members</option>
+            {members?.map((m) => (
+              <option key={m._id} value={m._id}>
+                {m.name}
+              </option>
+            ))}
+          </select>
+        )}
         <select
           value={statusFilter}
           onChange={(e) => setStatusFilter(e.target.value)}

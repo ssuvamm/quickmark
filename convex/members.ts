@@ -19,7 +19,7 @@ export const addMember = mutation({
   args: {
     tenantId: v.id("tenants"),
     name: v.string(),
-    role: v.optional(v.union(v.literal("admin"), v.literal("member"))),
+    role: v.optional(v.string()),
     email: v.optional(v.string()),
     department: v.optional(v.string()),
     hireDate: v.optional(v.string()),
@@ -31,10 +31,15 @@ export const addMember = mutation({
       .collect();
     const maxOrder = members.reduce((max, m) => Math.max(max, m.order), -1);
 
+    const role = (() => {
+      if (args.role === "admin" || args.role === "member") return args.role;
+      return "member";
+    })();
+
     return await ctx.db.insert("members", {
       tenantId: args.tenantId,
       name: args.name,
-      role: args.role ?? "member",
+      role,
       email: args.email,
       department: args.department,
       hireDate: args.hireDate,
@@ -48,14 +53,20 @@ export const updateMember = mutation({
   args: {
     id: v.id("members"),
     name: v.string(),
-    role: v.optional(v.union(v.literal("admin"), v.literal("member"))),
+    role: v.optional(v.string()),
     email: v.optional(v.string()),
     department: v.optional(v.string()),
     hireDate: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
-    const { id, ...rest } = args;
-    await ctx.db.patch(id, rest);
+    const { id, role, ...rest } = args;
+    await ctx.db.patch(id, {
+      ...rest,
+      role: (() => {
+        if (role === "admin" || role === "member") return role;
+        return "member";
+      })(),
+    });
   },
 });
 

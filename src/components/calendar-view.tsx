@@ -4,6 +4,7 @@ import { useState, useMemo } from "react";
 import { useQuery } from "convex/react";
 import { api } from "../../convex/_generated/api";
 import { cn } from "@/lib/utils";
+import { useAppStore } from "@/lib/store";
 import {
   format,
   startOfMonth,
@@ -25,6 +26,7 @@ import {
   Moon,
   Briefcase,
   Umbrella,
+  Users,
 } from "lucide-react";
 
 type ViewType = "attendance" | "holidays" | "timeoff";
@@ -123,14 +125,24 @@ export function CalendarView({ tenantId }: { tenantId: any }) {
   const [currentMonth, setCurrentMonth] = useState(() => new Date());
   const [selectedDate, setSelectedDate] = useState(() => format(new Date(), "yyyy-MM-dd"));
   const [viewType, setViewType] = useState<ViewType>("attendance");
+  const [filterMemberId, setFilterMemberId] = useState<string | null>(null);
+
+  const currentMember = useAppStore((s) => s.currentMember);
+  const isAdmin = currentMember?.role === "admin";
 
   // Fetch data
   const members = useQuery(api.members.getMembers, { tenantId });
-  const allAttendance = useQuery(api.attendance.getAll, { tenantId });
+  const allAttendance = useQuery(api.attendance.getAll, {
+    tenantId,
+    memberId: isAdmin ? undefined : currentMember?._id,
+  });
   const holidays = useQuery(api.holidays.getHolidays, { tenantId });
   const weekendConfig = useQuery(api.settings.getWeekendConfig, { tenantId });
   const requests = useQuery(api.timeoff.getRequestsInRange, {
     tenantId,
+    memberId: isAdmin
+      ? filterMemberId ?? undefined
+      : currentMember?._id,
     ...(() => {
       const monthStart = startOfMonth(currentMonth);
       const monthEnd = endOfMonth(currentMonth);
@@ -273,6 +285,25 @@ export function CalendarView({ tenantId }: { tenantId: any }) {
         })}
       </div>
 
+      {/* Member filter — shown in time-off view for admins */}
+      {viewType === "timeoff" && isAdmin && members && (
+        <div className="flex items-center gap-2">
+          <Users className="w-4 h-4 text-muted-foreground" />
+          <select
+            value={filterMemberId ?? ""}
+            onChange={(e) => setFilterMemberId(e.target.value || null)}
+            className="flex-1 px-3 py-2 rounded-xl bg-background border border-border text-sm focus:outline-none focus:ring-2 focus:ring-primary/40 transition-all"
+          >
+            <option value="">All members</option>
+            {members.map((m: any) => (
+              <option key={m._id} value={m._id}>
+                {m.name}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
+
       {/* Month Navigation */}
       <div className="flex items-center justify-between p-1.5 rounded-xl bg-card border border-border">
         <button
@@ -394,7 +425,9 @@ export function CalendarView({ tenantId }: { tenantId: any }) {
           <div className="flex items-center gap-2 text-sm text-sky-600 dark:text-sky-400 bg-sky-50 dark:bg-sky-950/20 p-2 rounded-xl">
             <Umbrella className="w-4 h-4 shrink-0" />
             <span>
-              {timeOffByDate.get(selectedDate)} member{timeOffByDate.get(selectedDate) !== 1 ? "s" : ""} on time off
+              {filterMemberId || !isAdmin
+                ? "On time off"
+                : `${timeOffByDate.get(selectedDate)} member${timeOffByDate.get(selectedDate) !== 1 ? "s" : ""} on time off`}
             </span>
           </div>
         )}

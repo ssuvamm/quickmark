@@ -5,7 +5,7 @@ import { useQuery, useMutation } from "convex/react";
 import { api } from "../../convex/_generated/api";
 import { cn } from "@/lib/utils";
 import { format, parseISO } from "date-fns";
-import { useAppStore, isAdmin } from "@/lib/store";
+import { useAppStore } from "@/lib/store";
 import { toast } from "sonner";
 import { Check, X, Clock, ArrowLeft, ArrowRight, Trash2, Sparkles, Loader2 } from "lucide-react";
 
@@ -15,11 +15,14 @@ export function AttendanceList({ tenantId }: { tenantId: any }) {
   const prevDay = useAppStore((s) => s.prevDay);
   const nextDay = useAppStore((s) => s.nextDay);
   const goToday = useAppStore((s) => s.goToday);
+  const currentMember = useAppStore((s) => s.currentMember);
+  const isAdminUser = currentMember?.role === "admin";
 
   const members = useQuery(api.members.getMembers, { tenantId });
   const attendance = useQuery(api.attendance.getByDate, {
     tenantId,
     date: selectedDate,
+    memberId: isAdminUser ? undefined : currentMember?._id,
   });
   const markAttendance = useMutation(api.attendance.mark);
   const markAllPresent = useMutation(api.attendance.markAllPresent);
@@ -31,7 +34,6 @@ export function AttendanceList({ tenantId }: { tenantId: any }) {
   const isToday = selectedDate === format(new Date(), "yyyy-MM-dd");
   const isFuture = selectedDate > format(new Date(), "yyyy-MM-dd");
   const dayName = format(parseISO(selectedDate), "EEEE");
-  const isAdminUser = isAdmin();
 
   // Build lookup: memberId -> status
   const attendanceMap = useMemo(() => {
@@ -137,18 +139,20 @@ export function AttendanceList({ tenantId }: { tenantId: any }) {
           >
             Today
           </button>
-          <button
-            onClick={handleMarkAll}
-            disabled={markingAll}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-card border border-border text-xs font-medium text-muted-foreground hover:text-foreground transition-all disabled:opacity-50 cursor-pointer"
-          >
-            {markingAll ? (
-              <Loader2 className="w-3 h-3 animate-spin" />
-            ) : (
-              <Sparkles className="w-3 h-3" />
-            )}
-            Mark All Present
-          </button>
+          {isAdminUser && (
+            <button
+              onClick={handleMarkAll}
+              disabled={markingAll}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-card border border-border text-xs font-medium text-muted-foreground hover:text-foreground transition-all disabled:opacity-50 cursor-pointer"
+            >
+              {markingAll ? (
+                <Loader2 className="w-3 h-3 animate-spin" />
+              ) : (
+                <Sparkles className="w-3 h-3" />
+              )}
+              Mark All Present
+            </button>
+          )}
         </div>
       )}
 
@@ -180,7 +184,9 @@ export function AttendanceList({ tenantId }: { tenantId: any }) {
         </div>
       ) : (
         <div className="space-y-2">
-          {members.map((member) => {
+          {members
+            .filter((m: any) => isAdminUser || m._id === currentMember?._id)
+            .map((member) => {
             const currentStatus = attendanceMap.get(member._id);
             const isLoading = markingIds.has(member._id);
             return (

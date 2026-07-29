@@ -321,7 +321,10 @@ export function TimeOffManager({ tenantId }: { tenantId: any }) {
   const currentMember = useAppStore((s) => s.currentMember);
   const isAdminUser = currentMember?.role === "admin";
   const members = useQuery(api.members.getMembers, { tenantId });
-  const allRequests = useQuery(api.timeoff.getRequests, { tenantId });
+  const allRequests = useQuery(api.timeoff.getRequests, {
+    tenantId,
+    memberId: isAdminUser ? undefined : currentMember?._id,
+  });
   const weekendConfig = useQuery(api.settings.getWeekendConfig, { tenantId });
 
   const submitRequest = useMutation(api.timeoff.submitRequest);

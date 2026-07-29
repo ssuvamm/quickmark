@@ -72,12 +72,23 @@ export const getRequestsInRange = query({
     tenantId: v.id("tenants"),
     startDate: v.string(),
     endDate: v.string(),
+    memberId: v.optional(v.id("members")),
   },
   handler: async (ctx, args) => {
-    const all = await ctx.db
-      .query("timeOffRequests")
-      .withIndex("by_tenant_member", (q) => q.eq("tenantId", args.tenantId))
-      .collect();
+    let all;
+    if (args.memberId) {
+      all = await ctx.db
+        .query("timeOffRequests")
+        .withIndex("by_tenant_member", (q) =>
+          q.eq("tenantId", args.tenantId).eq("memberId", args.memberId!)
+        )
+        .collect();
+    } else {
+      all = await ctx.db
+        .query("timeOffRequests")
+        .withIndex("by_tenant_member", (q) => q.eq("tenantId", args.tenantId))
+        .collect();
+    }
     return all.filter(
       (r) => r.startDate <= args.endDate && r.endDate >= args.startDate
     );

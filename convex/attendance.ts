@@ -1,28 +1,42 @@
 import { query, mutation } from "./_generated/server";
 import { v } from "convex/values";
 
-// Get attendance records for a specific date + tenant
+// Get attendance records for a specific date + tenant (optionally filtered by member)
 export const getByDate = query({
   args: {
     tenantId: v.id("tenants"),
     date: v.string(),
+    memberId: v.optional(v.id("members")),
   },
   handler: async (ctx, args) => {
-    return await ctx.db
+    let q = ctx.db
       .query("attendance")
       .withIndex("by_tenant_date", (q) =>
         q.eq("tenantId", args.tenantId).eq("date", args.date)
-      )
-      .collect();
+      );
+    const results = await q.collect();
+    if (args.memberId) {
+      return results.filter((r) => r.memberId === args.memberId);
+    }
+    return results;
   },
 });
 
-// Get all attendance records for a tenant
+// Get all attendance records for a tenant (optionally filtered by member)
 export const getAll = query({
   args: {
     tenantId: v.id("tenants"),
+    memberId: v.optional(v.id("members")),
   },
   handler: async (ctx, args) => {
+    if (args.memberId) {
+      return await ctx.db
+        .query("attendance")
+        .withIndex("by_tenant_member_date", (q) =>
+          q.eq("tenantId", args.tenantId).eq("memberId", args.memberId!)
+        )
+        .collect();
+    }
     return await ctx.db
       .query("attendance")
       .withIndex("by_tenant_date", (q) => q.eq("tenantId", args.tenantId))
