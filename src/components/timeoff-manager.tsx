@@ -15,7 +15,6 @@ import {
   Heart,
   User,
   AlertCircle,
-  Loader2,
 } from "lucide-react";
 import { toast } from "sonner";
 import { useAppStore } from "@/lib/store";

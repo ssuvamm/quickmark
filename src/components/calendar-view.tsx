@@ -24,8 +24,6 @@ import {
   ChevronRight,
   CalendarDays,
   Sun,
-  Moon,
-  Briefcase,
   Umbrella,
   Users,
 } from "lucide-react";

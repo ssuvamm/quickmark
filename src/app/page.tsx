@@ -1,6 +1,5 @@
 "use client";
 
-import { useEffect, useState } from "react";
 import { cn, focusRing, iconButtonSm } from "@/lib/utils";
 import { useAppStore, useIsAdmin, type Page } from "@/lib/store";
 import { TenantSetup } from "@/components/tenant-setup";
@@ -15,7 +14,6 @@ import { SettingsView } from "@/components/settings-view";
 import {
   ClipboardCheck,
   Calendar,
-  Clock,
   Users,
   History,
   Settings,
@@ -51,11 +49,6 @@ export default function Home() {
   const isAdmin = useIsAdmin();
   const { resolvedTheme, setTheme } = useTheme();
 
-  // next-themes only knows the real theme after hydration; render a stable
-  // placeholder until then so the icon doesn't flip on first paint.
-  const [mounted, setMounted] = useState(false);
-  useEffect(() => setMounted(true), []);
-
   // If no tenant selected, show setup
   if (!currentTenant) return <TenantSetup />;
 
@@ -70,7 +63,6 @@ export default function Home() {
     ? activePage
     : "attendance";
 
-  const isDark = resolvedTheme === "dark";
   const tenantId = currentTenant._id;
 
   return (
@@ -98,17 +90,16 @@ export default function Home() {
 
           {/* Right: theme + logout */}
           <div className="flex items-center gap-1">
+            {/* Both icons render and the `dark` class picks one, so the button
+                is correct on first paint without a hydration guard. */}
             <button
-              onClick={() => setTheme(isDark ? "light" : "dark")}
+              onClick={() => setTheme(resolvedTheme === "dark" ? "light" : "dark")}
               className={iconButtonSm}
-              title={isDark ? "Switch to light theme" : "Switch to dark theme"}
-              aria-label={isDark ? "Switch to light theme" : "Switch to dark theme"}
+              title="Toggle theme"
+              aria-label="Toggle theme"
             >
-              {mounted && isDark ? (
-                <Sun className="w-4 h-4" />
-              ) : (
-                <Moon className="w-4 h-4" />
-              )}
+              <Sun className="w-4 h-4 hidden dark:block" />
+              <Moon className="w-4 h-4 dark:hidden" />
             </button>
             <button
               onClick={logout}

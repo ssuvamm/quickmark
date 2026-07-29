@@ -1,14 +1,31 @@
 # QuickMark
 
-QuickMark is a minimal attendance tracker built with Next.js, Convex, Tailwind CSS, and shadcn UI components.
+QuickMark is a lightweight HRMS for small teams, built with Next.js, Convex, and Tailwind CSS.
 
 ## What it does
 
-- Track team attendance
-- View history by day, week, or month
-- Choose dates with a calendar picker
-- Export attendance records to CSV
-- Use Convex for backend data sync
+- Track daily attendance (present / late / absent), with a one-click "mark all present" for admins
+- Browse a month calendar with attendance, holiday, and time-off views
+- Request, approve, and reject time off, with per-member leave balances
+- Manage public and company holidays, including yearly-recurring ones
+- Manage team members, departments, and admin/member permissions
+- Configure which days count as the weekend
+- View history by day, week, or month and export it to CSV
+- Sync everything in real time through Convex
+
+## Roles
+
+Each organization has admins and members:
+
+- **Admins** see every member's data and get the Team and Settings tabs. They can
+  mark anyone's attendance, approve time off, and manage holidays.
+- **Members** only see their own attendance and time-off records.
+
+An organization always keeps at least one admin — the last one can't be removed
+or demoted.
+
+> Note: members are chosen from a picker rather than authenticated. Add real
+> auth before putting this in front of untrusted users.
 
 ## Getting started
 
