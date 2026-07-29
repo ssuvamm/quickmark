@@ -82,9 +82,20 @@ npx convex deploy
 ## Project layout
 
 - `src/app` — app pages and layout
-- `src/components` — app-specific components
-- `src/components/ui` — shared UI primitives
+- `src/components` — app components
+- `src/lib` — Zustand store and shared Tailwind class helpers
 - `convex` — backend functions, schema, and generated types
+
+## Styling
+
+Tailwind v4, configured entirely in CSS via `@theme` in `src/app/globals.css` —
+there is no `tailwind.config.ts`. Components are written with plain Tailwind
+classes; the repeated button/input styles live as exported strings in
+`src/lib/utils.ts`.
+
+The UI is hand-rolled rather than component-library driven. `components.json` is
+kept so `npx shadcn@latest add <component>` still works if you want to pull in a
+specific primitive later.
 
 ## Notes
 
