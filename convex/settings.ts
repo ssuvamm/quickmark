@@ -1,18 +1,21 @@
 import { query, mutation } from "./_generated/server";
 import { v } from "convex/values";
 
+const DEFAULT_WEEKEND_DAYS = [0, 6]; // Sunday + Saturday
+
 // Get weekend config for a tenant
 export const getWeekendConfig = query({
   args: {
     tenantId: v.id("tenants"),
   },
   handler: async (ctx, args) => {
-    const configs = await ctx.db
+    const config = await ctx.db
       .query("weekendConfig")
-      .filter((q) => q.eq(q.field("tenantId"), args.tenantId))
-      .collect();
-    const config = configs[0];
-    return config ?? { tenantId: args.tenantId, weekendDays: [0, 6] };
+      .withIndex("by_tenant", (q) => q.eq("tenantId", args.tenantId))
+      .first();
+    return (
+      config ?? { tenantId: args.tenantId, weekendDays: DEFAULT_WEEKEND_DAYS }
+    );
   },
 });
 
@@ -23,16 +26,24 @@ export const setWeekendDays = mutation({
     weekendDays: v.array(v.number()),
   },
   handler: async (ctx, args) => {
-    const existing = (await ctx.db
+    const days = [...new Set(args.weekendDays)]
+      .filter((d) => Number.isInteger(d) && d >= 0 && d <= 6)
+      .sort((a, b) => a - b);
+    if (days.length === 7) {
+      throw new Error("At least one day must be a working day");
+    }
+
+    const existing = await ctx.db
       .query("weekendConfig")
-      .filter((q) => q.eq(q.field("tenantId"), args.tenantId))
-      .collect())[0];
+      .withIndex("by_tenant", (q) => q.eq("tenantId", args.tenantId))
+      .first();
+
     if (existing) {
-      await ctx.db.patch(existing._id, { weekendDays: args.weekendDays });
+      await ctx.db.patch(existing._id, { weekendDays: days });
     } else {
       await ctx.db.insert("weekendConfig", {
         tenantId: args.tenantId,
-        weekendDays: args.weekendDays,
+        weekendDays: days,
       });
     }
   },

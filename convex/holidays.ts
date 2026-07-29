@@ -23,22 +23,6 @@ export const getHolidays = query({
   },
 });
 
-// Get holidays for a date range
-export const getHolidaysInRange = query({
-  args: {
-    tenantId: v.id("tenants"),
-    startDate: v.string(),
-    endDate: v.string(),
-  },
-  handler: async (ctx, args) => {
-    const all = await ctx.db
-      .query("holidays")
-      .withIndex("by_tenant_date", (q) => q.eq("tenantId", args.tenantId))
-      .collect();
-    return all.filter((h) => h.date >= args.startDate && h.date <= args.endDate);
-  },
-});
-
 // Add a holiday
 export const addHoliday = mutation({
   args: {

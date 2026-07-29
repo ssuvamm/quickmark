@@ -2,6 +2,8 @@
 
 import { useQuery } from "convex/react";
 import { api } from "../../convex/_generated/api";
+import type { Doc } from "../../convex/_generated/dataModel";
+import { cn, focusRing } from "@/lib/utils";
 import { useAppStore } from "@/lib/store";
 import { Users, ArrowRight, Shield, User } from "lucide-react";
 
@@ -12,10 +14,10 @@ export function MemberSelect() {
 
   const members = useQuery(
     api.members.getMembers,
-    currentTenant ? { tenantId: currentTenant._id as any } : "skip"
+    currentTenant ? { tenantId: currentTenant._id } : "skip"
   );
 
-  function handleSelect(member: any) {
+  function handleSelect(member: Doc<"members">) {
     setCurrentMember({
       _id: member._id,
       name: member.name,
@@ -41,7 +43,10 @@ export function MemberSelect() {
         {/* Back */}
         <button
           onClick={() => setCurrentTenant(null)}
-          className="text-xs text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
+          className={cn(
+            "text-xs text-muted-foreground hover:text-foreground transition-colors cursor-pointer rounded",
+            focusRing
+          )}
         >
           &larr; Different organization
         </button>
@@ -64,10 +69,13 @@ export function MemberSelect() {
               <button
                 key={m._id}
                 onClick={() => handleSelect(m)}
-                className="w-full flex items-center justify-between p-3 rounded-2xl bg-card border border-border hover:border-primary/30 hover:shadow-sm transition-all cursor-pointer group"
+                className={cn(
+                  "w-full flex items-center justify-between p-3 rounded-2xl bg-card border border-border hover:border-primary/30 hover:shadow-sm transition-all cursor-pointer group",
+                  focusRing
+                )}
               >
                 <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-full bg-gradient-to-br from-primary/20 to-primary/10 flex items-center justify-center text-primary font-bold text-sm">
+                  <div className="w-10 h-10 rounded-full bg-linear-to-br from-primary/20 to-primary/10 flex items-center justify-center text-primary font-bold text-sm">
                     {m.name.charAt(0).toUpperCase()}
                   </div>
                   <div className="text-left">

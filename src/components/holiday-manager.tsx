@@ -3,22 +3,16 @@
 import { useState, useMemo, useRef, useEffect } from "react";
 import { useQuery, useMutation } from "convex/react";
 import { api } from "../../convex/_generated/api";
-import { cn } from "@/lib/utils";
+import type { Doc, Id } from "../../convex/_generated/dataModel";
+import { cn, fieldInput, focusRing, iconButtonSm, primaryButton } from "@/lib/utils";
 import { format, parseISO } from "date-fns";
-import {
-  Plus,
-  Trash2,
-  Pencil,
-  X,
-  Check,
-  Sun,
-  Moon,
-  CalendarDays,
-} from "lucide-react";
+import { Plus, Trash2, Pencil, Check, Sun, Moon, CalendarDays } from "lucide-react";
 import { toast } from "sonner";
+import { ConfirmDialog } from "@/components/confirm-dialog";
 import { useAppStore } from "@/lib/store";
 
 type HolidayType = "public" | "company";
+type Holiday = Doc<"holidays">;
 
 interface HolidayForm {
   name: string;
@@ -27,12 +21,15 @@ interface HolidayForm {
   recurring: boolean;
 }
 
-const emptyForm: HolidayForm = {
-  name: "",
-  date: format(new Date(), "yyyy-MM-dd"),
-  type: "public",
-  recurring: false,
-};
+function makeEmptyForm(): HolidayForm {
+  return {
+    name: "",
+    // Built per-open so the default date doesn't go stale in a long-lived tab.
+    date: format(new Date(), "yyyy-MM-dd"),
+    type: "public",
+    recurring: false,
+  };
+}
 
 function HolidayRow({
   holiday,
@@ -40,9 +37,9 @@ function HolidayRow({
   onDelete,
   showActions,
 }: {
-  holiday: any;
-  onEdit: (h: any) => void;
-  onDelete: (id: any) => void;
+  holiday: Holiday;
+  onEdit: (h: Holiday) => void;
+  onDelete: (h: Holiday) => void;
   showActions?: boolean;
 }) {
   return (
@@ -83,17 +80,21 @@ function HolidayRow({
         </div>
       </div>
       {showActions && (
-        <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+        // Actions stay reachable by keyboard even while visually faded out.
+        <div className="flex items-center gap-1 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
           <button
             onClick={() => onEdit(holiday)}
-            className="p-2 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted transition-colors cursor-pointer"
+            className={iconButtonSm}
             aria-label={`Edit ${holiday.name}`}
           >
             <Pencil className="w-3.5 h-3.5" />
           </button>
           <button
-            onClick={() => onDelete(holiday._id)}
-            className="p-2 rounded-lg text-muted-foreground hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-950/30 transition-colors cursor-pointer"
+            onClick={() => onDelete(holiday)}
+            className={cn(
+              iconButtonSm,
+              "hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-950/30"
+            )}
             aria-label={`Delete ${holiday.name}`}
           >
             <Trash2 className="w-3.5 h-3.5" />
@@ -104,7 +105,7 @@ function HolidayRow({
   );
 }
 
-export function HolidayManager({ tenantId }: { tenantId: any }) {
+export function HolidayManager({ tenantId }: { tenantId: Id<"tenants"> }) {
   const holidays = useQuery(api.holidays.getHolidays, { tenantId });
   const addHoliday = useMutation(api.holidays.addHoliday);
   const updateHoliday = useMutation(api.holidays.updateHoliday);
@@ -112,27 +113,26 @@ export function HolidayManager({ tenantId }: { tenantId: any }) {
   const isAdminUser = useAppStore((s) => s.currentMember?.role === "admin");
 
   const [showForm, setShowForm] = useState(false);
-  const [editingId, setEditingId] = useState<any>(null);
-  const [form, setForm] = useState<HolidayForm>(emptyForm);
+  const [editingId, setEditingId] = useState<Id<"holidays"> | null>(null);
+  const [form, setForm] = useState<HolidayForm>(makeEmptyForm);
   const [filterYear, setFilterYear] = useState<number | "all">("all");
+  const [pendingDelete, setPendingDelete] = useState<Holiday | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
+  // Newest first, so the most relevant dates are at the top of the list.
   const filteredHolidays = useMemo(() => {
-    if (!holidays) return [];
-    if (filterYear === "all") return holidays;
-    return holidays.filter((h) => {
-      const year = parseInt(h.date.slice(0, 4));
-      return year === filterYear || h.recurring;
+    const list = (holidays ?? []).filter((h) => {
+      if (filterYear === "all") return true;
+      return parseInt(h.date.slice(0, 4)) === filterYear || h.recurring;
     });
+    return [...list].sort((a, b) => a.date.localeCompare(b.date));
   }, [holidays, filterYear]);
 
   const years = useMemo(() => {
-    if (!holidays) return [new Date().getFullYear()];
     const y = new Set<number>();
-    for (const h of holidays) {
-      y.add(parseInt(h.date.slice(0, 4)));
-    }
-    return Array.from(y).sort();
+    for (const h of holidays ?? []) y.add(parseInt(h.date.slice(0, 4)));
+    y.add(new Date().getFullYear());
+    return Array.from(y).sort((a, b) => a - b);
   }, [holidays]);
 
   useEffect(() => {
@@ -143,11 +143,11 @@ export function HolidayManager({ tenantId }: { tenantId: any }) {
 
   function openAdd() {
     setEditingId(null);
-    setForm(emptyForm);
+    setForm(makeEmptyForm());
     setShowForm(true);
   }
 
-  function openEdit(holiday: any) {
+  function openEdit(holiday: Holiday) {
     setEditingId(holiday._id);
     setForm({
       name: holiday.name,
@@ -158,7 +158,7 @@ export function HolidayManager({ tenantId }: { tenantId: any }) {
     setShowForm(true);
   }
 
-  function handleSave() {
+  async function handleSave() {
     const trimmed = form.name.trim();
     if (!trimmed) {
       toast.error("Holiday name is required");
@@ -177,27 +177,35 @@ export function HolidayManager({ tenantId }: { tenantId: any }) {
       year: form.recurring ? undefined : parseInt(form.date.slice(0, 4)),
     };
 
-    if (editingId) {
-      updateHoliday({ id: editingId, ...payload });
-      toast.success(`"${trimmed}" updated`);
-    } else {
-      addHoliday({ tenantId, ...payload });
-      toast.success(`"${trimmed}" added`);
+    try {
+      if (editingId) {
+        await updateHoliday({ id: editingId, ...payload });
+        toast.success(`"${trimmed}" updated`);
+      } else {
+        await addHoliday({ tenantId, ...payload });
+        toast.success(`"${trimmed}" added`);
+      }
+      handleCancel();
+    } catch {
+      toast.error("Failed to save holiday");
     }
-
-    setShowForm(false);
-    setForm(emptyForm);
-    setEditingId(null);
   }
 
-  function handleDelete(id: any) {
-    deleteHoliday({ id });
-    toast.success("Holiday removed");
+  async function handleDelete() {
+    if (!pendingDelete) return;
+    const { _id, name } = pendingDelete;
+    setPendingDelete(null);
+    try {
+      await deleteHoliday({ id: _id });
+      toast.success(`"${name}" removed`);
+    } catch {
+      toast.error("Failed to remove holiday");
+    }
   }
 
   function handleCancel() {
     setShowForm(false);
-    setForm(emptyForm);
+    setForm(makeEmptyForm());
     setEditingId(null);
   }
 
@@ -214,7 +222,7 @@ export function HolidayManager({ tenantId }: { tenantId: any }) {
         {isAdminUser && (
           <button
             onClick={openAdd}
-            className="flex items-center gap-2 px-4 py-2 rounded-xl bg-primary text-primary-foreground text-sm font-medium hover:opacity-90 transition-all active:scale-[0.98] cursor-pointer shadow-sm shadow-primary/20"
+            className={cn(primaryButton, "shadow-sm shadow-primary/20")}
           >
             <Plus className="w-4 h-4" />
             Add Holiday
@@ -223,38 +231,23 @@ export function HolidayManager({ tenantId }: { tenantId: any }) {
       </div>
 
       {/* Year filter */}
-      <div className="flex flex-wrap gap-2">
-        <button
-          onClick={() => setFilterYear("all")}
-          className={cn(
-            "px-3 py-1.5 rounded-xl text-xs font-medium transition-all",
-            filterYear === "all"
-              ? "bg-primary text-primary-foreground"
-              : "bg-card border border-border text-muted-foreground hover:border-primary/30"
-          )}
-        >
-          All
-        </button>
-        {years.map((y) => (
+      <div className="flex flex-wrap gap-2" role="group" aria-label="Filter by year">
+        {(["all", ...years] as const).map((y) => (
           <button
             key={y}
-            onClick={() => setFilterYear(y)}
+            onClick={() => setFilterYear(y as number | "all")}
+            aria-pressed={filterYear === y}
             className={cn(
-              "px-3 py-1.5 rounded-xl text-xs font-medium transition-all",
+              "px-3 py-1.5 rounded-xl text-xs font-medium transition-all cursor-pointer",
+              focusRing,
               filterYear === y
                 ? "bg-primary text-primary-foreground"
                 : "bg-card border border-border text-muted-foreground hover:border-primary/30"
             )}
           >
-            {y}
+            {y === "all" ? "All" : y}
           </button>
         ))}
-        <button
-          onClick={() => setFilterYear(new Date().getFullYear())}
-          className="px-3 py-1.5 rounded-xl text-xs font-medium bg-card border border-border text-muted-foreground hover:border-primary/30"
-        >
-          This Year
-        </button>
       </div>
 
       {/* Form */}
@@ -265,8 +258,9 @@ export function HolidayManager({ tenantId }: { tenantId: any }) {
           </h3>
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="sm:col-span-2">
-              <label className="text-xs text-muted-foreground mb-1 block">Holiday Name *</label>
+              <label htmlFor="holiday-name" className="text-xs text-muted-foreground mb-1 block">Holiday Name *</label>
               <input
+                id="holiday-name"
                 ref={inputRef}
                 value={form.name}
                 onChange={(e) => setForm({ ...form, name: e.target.value })}
@@ -275,24 +269,26 @@ export function HolidayManager({ tenantId }: { tenantId: any }) {
                   if (e.key === "Escape") handleCancel();
                 }}
                 placeholder="e.g. Christmas, Independence Day"
-                className="w-full px-3 py-2 rounded-xl bg-background border border-border text-sm placeholder:text-muted-foreground/60 focus:outline-none focus:ring-2 focus:ring-primary/40 transition-all"
+                className={fieldInput}
               />
             </div>
             <div>
-              <label className="text-xs text-muted-foreground mb-1 block">Date *</label>
+              <label htmlFor="holiday-date" className="text-xs text-muted-foreground mb-1 block">Date *</label>
               <input
+                id="holiday-date"
                 type="date"
                 value={form.date}
                 onChange={(e) => setForm({ ...form, date: e.target.value })}
-                className="w-full px-3 py-2 rounded-xl bg-background border border-border text-sm focus:outline-none focus:ring-2 focus:ring-primary/40 transition-all"
+                className={fieldInput}
               />
             </div>
             <div>
-              <label className="text-xs text-muted-foreground mb-1 block">Type</label>
+              <label htmlFor="holiday-type" className="text-xs text-muted-foreground mb-1 block">Type</label>
               <select
+                id="holiday-type"
                 value={form.type}
                 onChange={(e) => setForm({ ...form, type: e.target.value as HolidayType })}
-                className="w-full px-3 py-2 rounded-xl bg-background border border-border text-sm focus:outline-none focus:ring-2 focus:ring-primary/40 transition-all"
+                className={fieldInput}
               >
                 <option value="public">Public Holiday</option>
                 <option value="company">Company Holiday</option>
@@ -314,13 +310,17 @@ export function HolidayManager({ tenantId }: { tenantId: any }) {
           <div className="flex items-center gap-2 justify-end pt-1">
             <button
               onClick={handleCancel}
-              className="px-3 py-1.5 rounded-lg text-sm text-muted-foreground hover:text-foreground hover:bg-muted transition-colors cursor-pointer"
+              className={cn(
+                "px-3 py-1.5 rounded-lg text-sm text-muted-foreground hover:text-foreground hover:bg-muted transition-colors cursor-pointer",
+                focusRing
+              )}
             >
               Cancel
             </button>
             <button
               onClick={handleSave}
-              className="flex items-center gap-1.5 px-4 py-1.5 rounded-lg bg-primary text-primary-foreground text-sm font-medium hover:opacity-90 transition-all active:scale-[0.98] cursor-pointer"
+              disabled={!form.name.trim()}
+              className={cn(primaryButton, "py-1.5")}
             >
               <Check className="w-3.5 h-3.5" />
               {editingId ? "Save" : "Add"}
@@ -330,14 +330,27 @@ export function HolidayManager({ tenantId }: { tenantId: any }) {
       )}
 
       {/* Holiday List */}
-      {filteredHolidays.length === 0 ? (
+      {holidays === undefined ? (
+        <div className="space-y-2">
+          {Array.from({ length: 4 }).map((_, i) => (
+            <div
+              key={i}
+              className="h-16 rounded-2xl bg-card border border-border animate-pulse"
+            />
+          ))}
+        </div>
+      ) : filteredHolidays.length === 0 ? (
         <div className="flex flex-col items-center justify-center py-16 text-center">
           <div className="w-16 h-16 rounded-2xl bg-muted flex items-center justify-center mb-4">
             <CalendarDays className="w-8 h-8 text-muted-foreground" />
           </div>
-          <h3 className="font-semibold text-lg mb-1">No holidays</h3>
+          <h3 className="font-semibold text-lg mb-1">
+            {filterYear === "all" ? "No holidays" : `No holidays in ${filterYear}`}
+          </h3>
           <p className="text-muted-foreground text-sm max-w-65">
-            Add public or company holidays to track days off for your team.
+            {isAdminUser
+              ? "Add public or company holidays to track days off for your team."
+              : "Your organization hasn't added any holidays yet."}
           </p>
         </div>
       ) : (
@@ -347,12 +360,20 @@ export function HolidayManager({ tenantId }: { tenantId: any }) {
               key={holiday._id}
               holiday={holiday}
               onEdit={openEdit}
-              onDelete={handleDelete}
+              onDelete={setPendingDelete}
               showActions={isAdminUser}
             />
           ))}
         </div>
       )}
+
+      <ConfirmDialog
+        open={pendingDelete !== null}
+        onOpenChange={(open) => !open && setPendingDelete(null)}
+        title={`Delete "${pendingDelete?.name ?? ""}"?`}
+        description="This holiday will be removed from the calendar for everyone."
+        onConfirm={handleDelete}
+      />
     </div>
   );
 }

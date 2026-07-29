@@ -41,7 +41,7 @@ export default defineSchema({
   weekendConfig: defineTable({
     tenantId: v.optional(v.id("tenants")),
     weekendDays: v.array(v.number()), // 0=Sun, 1=Mon ... 6=Sat
-  }),
+  }).index("by_tenant", ["tenantId"]),
 
   // ── Holidays (per tenant) ──
   holidays: defineTable({

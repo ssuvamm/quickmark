@@ -51,21 +51,6 @@ export const getRequests = query({
   },
 });
 
-// Get pending requests for a tenant (admin review queue)
-export const getPendingRequests = query({
-  args: {
-    tenantId: v.id("tenants"),
-  },
-  handler: async (ctx, args) => {
-    return await ctx.db
-      .query("timeOffRequests")
-      .withIndex("by_tenant_status", (q) =>
-        q.eq("tenantId", args.tenantId).eq("status", "pending")
-      )
-      .collect();
-  },
-});
-
 // Get requests in a date range (for calendar)
 export const getRequestsInRange = query({
   args: {

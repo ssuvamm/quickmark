@@ -9,14 +9,6 @@ export const getTenants = query({
   },
 });
 
-// Get a single tenant by ID
-export const getTenant = query({
-  args: { id: v.id("tenants") },
-  handler: async (ctx, args) => {
-    return await ctx.db.get(args.id);
-  },
-});
-
 // Create a new tenant + seed its first admin member
 export const createTenant = mutation({
   args: {
@@ -53,16 +45,5 @@ export const createTenant = mutation({
     });
 
     return { tenantId, memberId };
-  },
-});
-
-// Get members for a tenant (for tenant selector validation)
-export const getTenantMembers = query({
-  args: { tenantId: v.id("tenants") },
-  handler: async (ctx, args) => {
-    return await ctx.db
-      .query("members")
-      .withIndex("by_tenant", (q) => q.eq("tenantId", args.tenantId))
-      .collect();
   },
 });

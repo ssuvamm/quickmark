@@ -3,9 +3,11 @@
 import { useState, useRef, useEffect } from "react";
 import { useQuery, useMutation } from "convex/react";
 import { api } from "../../convex/_generated/api";
-import { cn } from "@/lib/utils";
-import { useAppStore, TenantInfo } from "@/lib/store";
-import { Building2, Plus, Check, ArrowRight, Users } from "lucide-react";
+import type { Doc } from "../../convex/_generated/dataModel";
+import { cn, fieldInput, focusRing, primaryButton } from "@/lib/utils";
+import { useAppStore } from "@/lib/store";
+import { toast } from "sonner";
+import { Building2, Plus, ArrowRight, Users } from "lucide-react";
 
 export function TenantSetup() {
   const tenants = useQuery(api.tenants.getTenants);
@@ -23,7 +25,7 @@ export function TenantSetup() {
     if (mode === "create") inputRef.current?.focus();
   }, [mode]);
 
-  function handleSelectTenant(tenant: any) {
+  function handleSelectTenant(tenant: Doc<"tenants">) {
     setCurrentTenant({
       _id: tenant._id,
       name: tenant.name,
@@ -32,33 +34,34 @@ export function TenantSetup() {
   }
 
   async function handleCreate() {
-    if (!orgName.trim() || !adminName.trim()) return;
+    const name = orgName.trim();
+    const admin = adminName.trim();
+    if (!name || !admin || creating) return;
+
+    const slug = name
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-|-$/g, "");
+
+    if (!slug) {
+      toast.error("Organization name needs at least one letter or number");
+      return;
+    }
+
     setCreating(true);
     try {
-      const slug = orgName
-        .trim()
-        .toLowerCase()
-        .replace(/[^a-z0-9]+/g, "-")
-        .replace(/^-|-$/g, "");
-
-      const result = await createTenant({
-        name: orgName.trim(),
-        slug,
-        adminName: adminName.trim(),
-      });
-
-      setCurrentTenant({
-        _id: result.tenantId,
-        name: orgName.trim(),
-        slug,
-      });
-      setCurrentMember({
-        _id: result.memberId,
-        name: adminName.trim(),
-        role: "admin",
-      });
-    } catch (e: any) {
-      alert(e.message ?? "Failed to create organization");
+      const result = await createTenant({ name, slug, adminName: admin });
+      setCurrentTenant({ _id: result.tenantId, name, slug });
+      setCurrentMember({ _id: result.memberId, name: admin, role: "admin" });
+    } catch (e) {
+      // Convex wraps server errors with request ids and stack text, so match on
+      // the known case rather than dumping the raw message into the toast.
+      const raw = e instanceof Error ? e.message : "";
+      toast.error(
+        raw.includes("slug already taken")
+          ? "An organization with that name already exists"
+          : "Failed to create organization"
+      );
     } finally {
       setCreating(false);
     }
@@ -81,63 +84,64 @@ export function TenantSetup() {
         </div>
 
         {/* Mode Toggle */}
-        <div className="flex gap-2">
-          <button
-            onClick={() => setMode("select")}
-            className={cn(
-              "flex-1 py-2 rounded-xl text-sm font-medium transition-all",
-              mode === "select"
-                ? "bg-primary text-primary-foreground shadow-sm"
-                : "bg-card border border-border text-muted-foreground hover:border-primary/30"
-            )}
-          >
-            Sign In
-          </button>
-          <button
-            onClick={() => setMode("create")}
-            className={cn(
-              "flex-1 py-2 rounded-xl text-sm font-medium transition-all",
-              mode === "create"
-                ? "bg-primary text-primary-foreground shadow-sm"
-                : "bg-card border border-border text-muted-foreground hover:border-primary/30"
-            )}
-          >
-            New Org
-          </button>
+        <div className="flex gap-2" role="group" aria-label="Sign in or create">
+          {(
+            [
+              { id: "select", label: "Sign In" },
+              { id: "create", label: "New Org" },
+            ] as const
+          ).map(({ id, label }) => (
+            <button
+              key={id}
+              onClick={() => setMode(id)}
+              aria-pressed={mode === id}
+              className={cn(
+                "flex-1 py-2 rounded-xl text-sm font-medium transition-all cursor-pointer",
+                focusRing,
+                mode === id
+                  ? "bg-primary text-primary-foreground shadow-sm"
+                  : "bg-card border border-border text-muted-foreground hover:border-primary/30"
+              )}
+            >
+              {label}
+            </button>
+          ))}
         </div>
 
         {/* Create Mode */}
         {mode === "create" && (
           <div className="space-y-3 p-4 rounded-2xl bg-card border border-border">
             <div>
-              <label className="text-xs text-muted-foreground mb-1 block">
+              <label htmlFor="org-name" className="text-xs text-muted-foreground mb-1 block">
                 Organization Name
               </label>
               <input
+                id="org-name"
                 ref={inputRef}
                 value={orgName}
                 onChange={(e) => setOrgName(e.target.value)}
                 onKeyDown={(e) => e.key === "Enter" && handleCreate()}
                 placeholder="e.g. Acme Corp"
-                className="w-full px-3 py-2 rounded-xl bg-background border border-border text-sm focus:outline-none focus:ring-2 focus:ring-primary/40 transition-all"
+                className={fieldInput}
               />
             </div>
             <div>
-              <label className="text-xs text-muted-foreground mb-1 block">
+              <label htmlFor="admin-name" className="text-xs text-muted-foreground mb-1 block">
                 Your Name (Admin)
               </label>
               <input
+                id="admin-name"
                 value={adminName}
                 onChange={(e) => setAdminName(e.target.value)}
                 onKeyDown={(e) => e.key === "Enter" && handleCreate()}
                 placeholder="e.g. Jane Smith"
-                className="w-full px-3 py-2 rounded-xl bg-background border border-border text-sm focus:outline-none focus:ring-2 focus:ring-primary/40 transition-all"
+                className={fieldInput}
               />
             </div>
             <button
               onClick={handleCreate}
               disabled={creating || !orgName.trim() || !adminName.trim()}
-              className="w-full flex items-center justify-center gap-2 py-2.5 rounded-xl bg-primary text-primary-foreground text-sm font-medium hover:opacity-90 transition-all disabled:opacity-50 cursor-pointer"
+              className={cn(primaryButton, "w-full py-2.5")}
             >
               {creating ? (
                 "Creating..."
@@ -170,7 +174,10 @@ export function TenantSetup() {
                 <button
                   key={t._id}
                   onClick={() => handleSelectTenant(t)}
-                  className="w-full flex items-center justify-between p-3 rounded-2xl bg-card border border-border hover:border-primary/30 hover:shadow-sm transition-all cursor-pointer group"
+                  className={cn(
+                    "w-full flex items-center justify-between p-3 rounded-2xl bg-card border border-border hover:border-primary/30 hover:shadow-sm transition-all cursor-pointer group",
+                    focusRing
+                  )}
                 >
                   <div className="flex items-center gap-3">
                     <div className="w-10 h-10 rounded-xl bg-primary/10 flex items-center justify-center text-primary font-bold text-sm">

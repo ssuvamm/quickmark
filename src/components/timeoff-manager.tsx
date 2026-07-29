@@ -190,13 +190,19 @@ function RequestForm({
 
         {/* Reason */}
         <div className="sm:col-span-2">
-          <label className="text-xs text-muted-foreground mb-1 block">Reason (optional)</label>
+          <label
+            htmlFor="timeoff-reason"
+            className="text-xs text-muted-foreground mb-1 block"
+          >
+            Reason (optional)
+          </label>
           <textarea
+            id="timeoff-reason"
             value={reason}
             onChange={(e) => setReason(e.target.value)}
             placeholder="Brief description..."
             rows={2}
-            className="w-full px-3 py-2 rounded-xl bg-background border border-border text-sm placeholder:text-muted-foreground/60 focus:outline-none focus:ring-2 focus:ring-primary/40 transition-all resize-none"
+            className={cn(fieldInput, "resize-none")}
           />
         </div>
       </div>
@@ -205,14 +211,14 @@ function RequestForm({
       <div className="flex items-center gap-2 justify-end pt-1">
         <button
           onClick={onCancel}
-          className="px-3 py-1.5 rounded-lg text-sm text-muted-foreground hover:text-foreground hover:bg-muted transition-colors cursor-pointer"
+          className={cn(
+            "px-3 py-1.5 rounded-lg text-sm text-muted-foreground hover:text-foreground hover:bg-muted transition-colors cursor-pointer",
+            focusRing
+          )}
         >
           Cancel
         </button>
-        <button
-          onClick={handleSubmit}
-          className="flex items-center gap-1.5 px-4 py-1.5 rounded-lg bg-primary text-primary-foreground text-sm font-medium hover:opacity-90 transition-all active:scale-[0.98] cursor-pointer"
-        >
+        <button onClick={handleSubmit} className={cn(primaryButton, "py-1.5")}>
           <Check className="w-3.5 h-3.5" />
           Submit Request
         </button>
@@ -230,7 +236,13 @@ function RequestCard({
   onDelete,
   showActions,
 }: {
-  request: any;
+  request: {
+    type: string;
+    status: string;
+    startDate: string;
+    endDate: string;
+    reason?: string;
+  };
   memberName: string;
   onApprove?: () => void;
   onReject?: () => void;
@@ -282,14 +294,20 @@ function RequestCard({
         <div className="flex items-center gap-2 pt-1 pl-12">
           <button
             onClick={onApprove}
-            className="flex items-center gap-1 px-3 py-1 rounded-lg bg-emerald-500 text-white text-xs font-medium hover:bg-emerald-600 transition-colors cursor-pointer"
+            className={cn(
+              "flex items-center gap-1 px-3 py-1 rounded-lg bg-emerald-500 text-white text-xs font-medium hover:bg-emerald-600 transition-colors cursor-pointer",
+              focusRing
+            )}
           >
             <Check className="w-3 h-3" />
             Approve
           </button>
           <button
             onClick={onReject}
-            className="flex items-center gap-1 px-3 py-1 rounded-lg bg-red-500 text-white text-xs font-medium hover:bg-red-600 transition-colors cursor-pointer"
+            className={cn(
+              "flex items-center gap-1 px-3 py-1 rounded-lg bg-red-500 text-white text-xs font-medium hover:bg-red-600 transition-colors cursor-pointer",
+              focusRing
+            )}
           >
             <X className="w-3 h-3" />
             Reject
@@ -302,7 +320,10 @@ function RequestCard({
         <div className="flex justify-end">
           <button
             onClick={onDelete}
-            className="text-xs text-muted-foreground hover:text-red-500 transition-colors cursor-pointer"
+            className={cn(
+              "text-xs text-muted-foreground hover:text-red-500 transition-colors cursor-pointer rounded",
+              focusRing
+            )}
           >
             Cancel request
           </button>
@@ -502,7 +523,7 @@ export function TimeOffManager({ tenantId }: { tenantId: Id<"tenants"> }) {
         {!showForm && (
           <button
             onClick={() => setShowForm(true)}
-            className="flex items-center gap-2 px-4 py-2 rounded-xl bg-primary text-primary-foreground text-sm font-medium hover:opacity-90 transition-all active:scale-[0.98] cursor-pointer shadow-sm shadow-primary/20"
+            className={cn(primaryButton, "shadow-sm shadow-primary/20")}
           >
             <Plus className="w-4 h-4" />
             New Request
@@ -516,8 +537,10 @@ export function TimeOffManager({ tenantId }: { tenantId: Id<"tenants"> }) {
           <button
             key={tab.id}
             onClick={() => setViewTab(tab.id)}
+            aria-pressed={viewTab === tab.id}
             className={cn(
-              "flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium transition-all relative",
+              "flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium transition-all relative cursor-pointer",
+              focusRing,
               viewTab === tab.id
                 ? "bg-primary text-primary-foreground shadow-sm"
                 : "bg-card border border-border text-muted-foreground hover:border-primary/30"
@@ -570,7 +593,7 @@ export function TimeOffManager({ tenantId }: { tenantId: Id<"tenants"> }) {
             </p>
             <button
               onClick={() => setShowForm(true)}
-              className="mt-2 inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-primary text-primary-foreground text-sm font-medium hover:opacity-90 transition-all cursor-pointer"
+              className={cn(primaryButton, "mt-2 mx-auto")}
             >
               <Plus className="w-4 h-4" />
               New Request
