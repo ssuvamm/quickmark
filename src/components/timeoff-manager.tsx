@@ -3,7 +3,8 @@
 import { useState, useMemo, useRef, useEffect } from "react";
 import { useQuery, useMutation } from "convex/react";
 import { api } from "../../convex/_generated/api";
-import { cn } from "@/lib/utils";
+import type { Id } from "../../convex/_generated/dataModel";
+import { cn, fieldInput, focusRing, primaryButton } from "@/lib/utils";
 import { format, parseISO, differenceInCalendarDays } from "date-fns";
 import {
   Plus,
@@ -42,10 +43,10 @@ function RequestForm({
   onSubmit,
   onCancel,
 }: {
-  members: { _id: any; name: string }[];
-  currentMemberId?: string;
+  members: { _id: Id<"members">; name: string }[];
+  currentMemberId?: Id<"members">;
   onSubmit: (data: {
-    memberId: any;
+    memberId: Id<"members">;
     startDate: string;
     endDate: string;
     type: RequestType;
@@ -53,7 +54,9 @@ function RequestForm({
   }) => void;
   onCancel: () => void;
 }) {
-  const [memberId, setMemberId] = useState(currentMemberId ?? members[0]?._id ?? "");
+  const [memberId, setMemberId] = useState<Id<"members"> | "">(
+    currentMemberId ?? members[0]?._id ?? ""
+  );
   const [startDate, setStartDate] = useState(format(new Date(), "yyyy-MM-dd"));
   const [endDate, setEndDate] = useState(format(new Date(), "yyyy-MM-dd"));
   const [type, setType] = useState<RequestType>("vacation");
@@ -97,11 +100,17 @@ function RequestForm({
         {/* Member (only visible for admins) */}
         {!currentMemberId && (
           <div>
-            <label className="text-xs text-muted-foreground mb-1 block">Team Member *</label>
+            <label
+              htmlFor="timeoff-member"
+              className="text-xs text-muted-foreground mb-1 block"
+            >
+              Team Member *
+            </label>
             <select
+              id="timeoff-member"
               value={memberId}
-              onChange={(e) => setMemberId(e.target.value)}
-              className="w-full px-3 py-2 rounded-xl bg-background border border-border text-sm focus:outline-none focus:ring-2 focus:ring-primary/40 transition-all"
+              onChange={(e) => setMemberId(e.target.value as Id<"members">)}
+              className={fieldInput}
             >
               {members.map((m) => (
                 <option key={m._id} value={m._id}>
@@ -111,14 +120,20 @@ function RequestForm({
             </select>
           </div>
         )}
-        
+
         {/* Type */}
         <div>
-          <label className="text-xs text-muted-foreground mb-1 block">Leave Type *</label>
+          <label
+            htmlFor="timeoff-type"
+            className="text-xs text-muted-foreground mb-1 block"
+          >
+            Leave Type *
+          </label>
           <select
+            id="timeoff-type"
             value={type}
             onChange={(e) => setType(e.target.value as RequestType)}
-            className="w-full px-3 py-2 rounded-xl bg-background border border-border text-sm focus:outline-none focus:ring-2 focus:ring-primary/40 transition-all"
+            className={fieldInput}
           >
             <option value="vacation">Vacation</option>
             <option value="sick">Sick Leave</option>
@@ -129,8 +144,14 @@ function RequestForm({
 
         {/* Start Date */}
         <div>
-          <label className="text-xs text-muted-foreground mb-1 block">Start Date *</label>
+          <label
+            htmlFor="timeoff-start"
+            className="text-xs text-muted-foreground mb-1 block"
+          >
+            Start Date *
+          </label>
           <input
+            id="timeoff-start"
             ref={startRef}
             type="date"
             value={startDate}
@@ -138,19 +159,25 @@ function RequestForm({
               setStartDate(e.target.value);
               if (e.target.value > endDate) setEndDate(e.target.value);
             }}
-            className="w-full px-3 py-2 rounded-xl bg-background border border-border text-sm focus:outline-none focus:ring-2 focus:ring-primary/40 transition-all"
+            className={fieldInput}
           />
         </div>
 
         {/* End Date */}
         <div>
-          <label className="text-xs text-muted-foreground mb-1 block">End Date *</label>
+          <label
+            htmlFor="timeoff-end"
+            className="text-xs text-muted-foreground mb-1 block"
+          >
+            End Date *
+          </label>
           <input
+            id="timeoff-end"
             type="date"
             value={endDate}
             onChange={(e) => setEndDate(e.target.value)}
             min={startDate}
-            className="w-full px-3 py-2 rounded-xl bg-background border border-border text-sm focus:outline-none focus:ring-2 focus:ring-primary/40 transition-all"
+            className={fieldInput}
           />
         </div>
 
@@ -286,29 +313,45 @@ function RequestCard({
 }
 
 /* ─── Balance Display ─── */
-function BalanceDisplay({ balance }: { balance: any }) {
+function BalanceDisplay({
+  balance,
+  used,
+}: {
+  balance: { vacation: number; sick: number; personal: number };
+  used: Record<"vacation" | "sick" | "personal", number>;
+}) {
   const items = [
-    { label: "Vacation", used: balance?.usedVacation ?? 0, total: balance?.vacation ?? 15, color: "bg-sky-500" },
-    { label: "Sick", used: balance?.usedSick ?? 0, total: balance?.sick ?? 10, color: "bg-red-400" },
-    { label: "Personal", used: balance?.usedPersonal ?? 0, total: balance?.personal ?? 5, color: "bg-purple-400" },
+    { key: "vacation" as const, label: "Vacation", total: balance.vacation, color: "bg-sky-500" },
+    { key: "sick" as const, label: "Sick", total: balance.sick, color: "bg-red-400" },
+    { key: "personal" as const, label: "Personal", total: balance.personal, color: "bg-purple-400" },
   ];
 
   return (
     <div className="grid grid-cols-3 gap-2">
       {items.map((item) => {
-        const remaining = Math.max(item.total - item.used, 0);
-        const pct = item.total > 0 ? (item.used / item.total) * 100 : 0;
+        const usedDays = used[item.key];
+        const remaining = Math.max(item.total - usedDays, 0);
+        const pct = item.total > 0 ? (usedDays / item.total) * 100 : 0;
         return (
-          <div key={item.label} className="p-3 rounded-xl bg-card border border-border text-center">
+          <div key={item.key} className="p-3 rounded-xl bg-card border border-border text-center">
             <p className="text-lg font-bold">{remaining}</p>
             <p className="text-xs text-muted-foreground">{item.label}</p>
-            <div className="mt-1.5 h-1.5 rounded-full bg-muted overflow-hidden">
+            <div
+              className="mt-1.5 h-1.5 rounded-full bg-muted overflow-hidden"
+              role="progressbar"
+              aria-valuenow={usedDays}
+              aria-valuemin={0}
+              aria-valuemax={item.total}
+              aria-label={`${item.label}: ${usedDays} of ${item.total} days used`}
+            >
               <div
                 className={cn("h-full rounded-full transition-all", item.color)}
                 style={{ width: `${Math.min(pct, 100)}%` }}
               />
             </div>
-            <p className="text-[0.6rem] text-muted-foreground mt-0.5">{item.used} used</p>
+            <p className="text-[0.6rem] text-muted-foreground mt-0.5">
+              {usedDays} of {item.total} used
+            </p>
           </div>
         );
       })}
@@ -317,7 +360,7 @@ function BalanceDisplay({ balance }: { balance: any }) {
 }
 
 /* ─── Main Time-Off Manager ─── */
-export function TimeOffManager({ tenantId }: { tenantId: any }) {
+export function TimeOffManager({ tenantId }: { tenantId: Id<"tenants"> }) {
   const currentMember = useAppStore((s) => s.currentMember);
   const isAdminUser = currentMember?.role === "admin";
   const members = useQuery(api.members.getMembers, { tenantId });
@@ -325,7 +368,16 @@ export function TimeOffManager({ tenantId }: { tenantId: any }) {
     tenantId,
     memberId: isAdminUser ? undefined : currentMember?._id,
   });
-  const weekendConfig = useQuery(api.settings.getWeekendConfig, { tenantId });
+  const balance = useQuery(
+    api.timeoff.getBalance,
+    currentMember
+      ? {
+          tenantId,
+          memberId: currentMember._id,
+          year: new Date().getFullYear(),
+        }
+      : "skip"
+  );
 
   const submitRequest = useMutation(api.timeoff.submitRequest);
   const approveRequest = useMutation(api.timeoff.approveRequest);
@@ -334,9 +386,7 @@ export function TimeOffManager({ tenantId }: { tenantId: any }) {
 
   const [viewTab, setViewTab] = useState<ViewTab>("request");
   const [showForm, setShowForm] = useState(false);
-  const [selectedMember, setSelectedMember] = useState<string | null>(
-    isAdminUser ? null : (currentMember?._id ?? null)
-  );
+  const [selectedMember, setSelectedMember] = useState<string | null>(null);
 
   // Build member name map
   const memberMap = useMemo(() => {
@@ -360,28 +410,69 @@ export function TimeOffManager({ tenantId }: { tenantId: any }) {
     return [...filtered].sort((a, b) => b.createdAt - a.createdAt);
   }, [allRequests, selectedMember]);
 
-  function handleSubmit(data: {
-    memberId: any;
+  // Days already committed this year, derived from the member's own approved
+  // requests. The stored balance only holds the allocation, so counting here
+  // keeps the display honest instead of always showing "0 used".
+  const usedDays = useMemo(() => {
+    const totals = { vacation: 0, sick: 0, personal: 0 };
+    const year = new Date().getFullYear();
+    for (const r of allRequests ?? []) {
+      if (r.status !== "approved") continue;
+      if (r.memberId !== currentMember?._id) continue;
+      if (r.type === "other") continue;
+      if (!r.startDate.startsWith(String(year))) continue;
+      totals[r.type] +=
+        differenceInCalendarDays(parseISO(r.endDate), parseISO(r.startDate)) + 1;
+    }
+    return totals;
+  }, [allRequests, currentMember?._id]);
+
+  async function handleSubmit(data: {
+    memberId: Id<"members">;
     startDate: string;
     endDate: string;
     type: RequestType;
     reason: string;
   }) {
-    submitRequest({ tenantId, ...data });
-    toast.success("Time-off request submitted");
-    setShowForm(false);
+    try {
+      await submitRequest({ tenantId, ...data });
+      toast.success("Time-off request submitted");
+      setShowForm(false);
+    } catch {
+      toast.error("Failed to submit request");
+    }
   }
 
-  function handleApprove(id: any) {
+  async function handleApprove(id: Id<"timeOffRequests">) {
     if (!currentMember) return;
-    approveRequest({ id, reviewedBy: currentMember._id as any });
-    toast.success("Request approved");
+    try {
+      await approveRequest({ id, reviewedBy: currentMember._id });
+      toast.success("Request approved");
+    } catch {
+      toast.error("Failed to approve request");
+    }
   }
 
-  function handleReject(id: any) {
+  async function handleReject(id: Id<"timeOffRequests">) {
     if (!currentMember) return;
-    rejectRequest({ id, reviewedBy: currentMember._id as any });
-    toast.success("Request rejected");
+    try {
+      await rejectRequest({ id, reviewedBy: currentMember._id });
+      toast.success("Request rejected");
+    } catch {
+      toast.error("Failed to reject request");
+    }
+  }
+
+  async function handleCancel(
+    id: Id<"timeOffRequests">,
+    memberId: Id<"members">
+  ) {
+    try {
+      await cancelRequest({ id, memberId });
+      toast.success("Request cancelled");
+    } catch {
+      toast.error("Failed to cancel request");
+    }
   }
 
   if (members === undefined) {
@@ -456,16 +547,16 @@ export function TimeOffManager({ tenantId }: { tenantId: any }) {
       {viewTab === "request" && !showForm && (
         <div className="space-y-4">
           <div>
-            <h3 className="text-sm font-medium mb-2">Leave Balance</h3>
+            <h3 className="text-sm font-medium mb-2">
+              Your {new Date().getFullYear()} Leave Balance
+            </h3>
             <BalanceDisplay
               balance={{
-                vacation: 15,
-                sick: 10,
-                personal: 5,
-                usedVacation: 0,
-                usedSick: 0,
-                usedPersonal: 0,
+                vacation: balance?.vacation ?? 15,
+                sick: balance?.sick ?? 10,
+                personal: balance?.personal ?? 5,
               }}
+              used={usedDays}
             />
           </div>
 
@@ -519,20 +610,28 @@ export function TimeOffManager({ tenantId }: { tenantId: any }) {
       {/* History Tab */}
       {viewTab === "history" && (
         <div className="space-y-3">
-          {/* Member filter */}
-          <div className="flex items-center gap-2">
-            <span className="text-xs text-muted-foreground shrink-0">Filter:</span>
-            <select
-              value={selectedMember ?? ""}
-              onChange={(e) => setSelectedMember(e.target.value || null)}
-              className="flex-1 px-3 py-1.5 rounded-xl bg-background border border-border text-xs focus:outline-none focus:ring-2 focus:ring-primary/40 transition-all"
-            >
-              <option value="">All members</option>
-              {members.map((m) => (
-                <option key={m._id} value={m._id}>{m.name}</option>
-              ))}
-            </select>
-          </div>
+          {/* Member filter — admins only; members only ever see their own */}
+          {isAdminUser && (
+            <div className="flex items-center gap-2">
+              <label
+                htmlFor="timeoff-member-filter"
+                className="text-xs text-muted-foreground shrink-0"
+              >
+                Filter:
+              </label>
+              <select
+                id="timeoff-member-filter"
+                value={selectedMember ?? ""}
+                onChange={(e) => setSelectedMember(e.target.value || null)}
+                className={cn(fieldInput, "flex-1 py-1.5 text-xs")}
+              >
+                <option value="">All members</option>
+                {members.map((m) => (
+                  <option key={m._id} value={m._id}>{m.name}</option>
+                ))}
+              </select>
+            </div>
+          )}
 
           {historyRequests.length === 0 ? (
             <div className="flex flex-col items-center justify-center py-12 text-center">
@@ -550,10 +649,7 @@ export function TimeOffManager({ tenantId }: { tenantId: any }) {
                 showActions={false}
                 onDelete={
                   req.status === "pending" && req.memberId === currentMember?._id
-                    ? () => {
-                        cancelRequest({ id: req._id, memberId: req.memberId });
-                        toast.success("Request cancelled");
-                      }
+                    ? () => handleCancel(req._id, req.memberId)
                     : undefined
                 }
               />

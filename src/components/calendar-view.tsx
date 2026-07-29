@@ -3,7 +3,8 @@
 import { useState, useMemo } from "react";
 import { useQuery } from "convex/react";
 import { api } from "../../convex/_generated/api";
-import { cn } from "@/lib/utils";
+import type { Id } from "../../convex/_generated/dataModel";
+import { cn, focusRing, fieldInput, iconButtonSm } from "@/lib/utils";
 import { useAppStore } from "@/lib/store";
 import {
   format,
@@ -31,43 +32,81 @@ import {
 
 type ViewType = "attendance" | "holidays" | "timeoff";
 
+const VIEW_TYPES: {
+  id: ViewType;
+  label: string;
+  hint: string;
+  icon: typeof CalendarDays;
+}[] = [
+  {
+    id: "attendance",
+    label: "Attendance",
+    hint: "Days with attendance marked",
+    icon: CalendarDays,
+  },
+  {
+    id: "holidays",
+    label: "Holidays",
+    hint: "Public and company holidays",
+    icon: Sun,
+  },
+  {
+    id: "timeoff",
+    label: "Time Off",
+    hint: "Approved time off",
+    icon: Umbrella,
+  },
+];
+
 const dayLabels = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
 /* ─── Day Cell ─── */
 function DayCell({
   day,
-  dateStr,
   isCurrentMonth,
+  isSelected,
   isWeekend,
   isHoliday,
   holidayName,
-  hasTimeOff,
-  maxTimeOff,
+  timeOffCount,
+  showHolidayName,
+  showTimeOff,
+  showAttendance,
   attendanceSummary,
   onClick,
 }: {
   day: Date;
-  dateStr: string;
   isCurrentMonth: boolean;
+  isSelected: boolean;
   isWeekend: boolean;
   isHoliday: boolean;
   holidayName?: string;
-  hasTimeOff: boolean;
-  maxTimeOff: number;
+  timeOffCount: number;
+  showHolidayName: boolean;
+  showTimeOff: boolean;
+  showAttendance: boolean;
   attendanceSummary: { present: number; absent: number; late: number };
   onClick: () => void;
 }) {
+  const marked =
+    attendanceSummary.present + attendanceSummary.absent + attendanceSummary.late;
+
   return (
     <button
       type="button"
       onClick={onClick}
+      aria-pressed={isSelected}
+      aria-label={format(day, "EEEE, MMMM d, yyyy")}
       className={cn(
-        "relative flex flex-col items-center justify-start p-1 rounded-xl text-xs transition-all duration-150 min-h-[5.5rem] cursor-pointer border",
-        isToday(day) && "ring-2 ring-primary/50",
+        "relative flex flex-col items-center justify-start p-1 rounded-xl text-xs transition-all duration-150 min-h-22 cursor-pointer border",
+        focusRing,
         !isCurrentMonth && "opacity-30",
         isWeekend && !isHoliday && "bg-muted/40 border-muted",
         isHoliday && "bg-amber-50 dark:bg-amber-950/20 border-amber-200 dark:border-amber-800/40",
-        isToday(day) ? "border-primary/40" : isHoliday ? "" : "border-transparent",
+        !isHoliday && !isWeekend && "border-transparent",
+        isToday(day) && "border-primary/40",
+        isSelected && "ring-2 ring-primary/60",
+        !isSelected && isToday(day) && "ring-2 ring-primary/25",
         "hover:border-primary/30 hover:bg-accent/50"
       )}
     >
@@ -83,28 +122,36 @@ function DayCell({
         {format(day, "d")}
       </span>
 
-      {/* Holiday name */}
-      {isHoliday && holidayName && (
+      {/* Holiday name — only spelled out in the Holidays view */}
+      {isHoliday && holidayName && showHolidayName && (
         <span className="text-[0.55rem] leading-tight text-amber-600 dark:text-amber-400 line-clamp-2 px-0.5 text-center">
           {holidayName}
         </span>
       )}
 
       {/* Time-off indicator */}
-      {hasTimeOff && (
-        <div className="flex items-center gap-0.5 mt-auto pt-1">
-          {Array.from({ length: Math.min(maxTimeOff, 5) }).map((_, i) => (
-            <div
-              key={i}
-              className="w-1.5 h-1.5 rounded-full bg-sky-500/70"
-            />
+      {showTimeOff && timeOffCount > 0 && (
+        <div
+          className="flex items-center gap-0.5 mt-auto pt-1"
+          title={`${timeOffCount} on time off`}
+        >
+          {Array.from({ length: Math.min(timeOffCount, 5) }).map((_, i) => (
+            <div key={i} className="w-1.5 h-1.5 rounded-full bg-sky-500/70" />
           ))}
+          {timeOffCount > 5 && (
+            <span className="text-[0.5rem] text-sky-600 dark:text-sky-400 leading-none">
+              +{timeOffCount - 5}
+            </span>
+          )}
         </div>
       )}
 
       {/* Attendance dots */}
-      {!isWeekend && !isHoliday && (attendanceSummary.present + attendanceSummary.absent + attendanceSummary.late) > 0 && (
-        <div className="flex items-center gap-0.5 mt-auto pt-0.5">
+      {showAttendance && !isWeekend && !isHoliday && marked > 0 && (
+        <div
+          className="flex items-center gap-0.5 mt-auto pt-0.5"
+          title={`${attendanceSummary.present} present · ${attendanceSummary.late} late · ${attendanceSummary.absent} absent`}
+        >
           {attendanceSummary.absent > 0 && (
             <span className="w-1 h-1 rounded-full bg-red-400" />
           )}
@@ -121,11 +168,13 @@ function DayCell({
 }
 
 /* ─── Main Calendar View ─── */
-export function CalendarView({ tenantId }: { tenantId: any }) {
+export function CalendarView({ tenantId }: { tenantId: Id<"tenants"> }) {
   const [currentMonth, setCurrentMonth] = useState(() => new Date());
   const [selectedDate, setSelectedDate] = useState(() => format(new Date(), "yyyy-MM-dd"));
   const [viewType, setViewType] = useState<ViewType>("attendance");
-  const [filterMemberId, setFilterMemberId] = useState<string | null>(null);
+  const [filterMemberId, setFilterMemberId] = useState<Id<"members"> | null>(
+    null
+  );
 
   const currentMember = useAppStore((s) => s.currentMember);
   const isAdmin = currentMember?.role === "admin";
@@ -140,27 +189,20 @@ export function CalendarView({ tenantId }: { tenantId: any }) {
   const weekendConfig = useQuery(api.settings.getWeekendConfig, { tenantId });
   const requests = useQuery(api.timeoff.getRequestsInRange, {
     tenantId,
-    memberId: isAdmin
-      ? filterMemberId ?? undefined
-      : currentMember?._id,
-    ...(() => {
-      const monthStart = startOfMonth(currentMonth);
-      const monthEnd = endOfMonth(currentMonth);
-      return {
-        startDate: format(monthStart, "yyyy-MM-dd"),
-        endDate: format(monthEnd, "yyyy-MM-dd"),
-      };
-    })(),
+    memberId: isAdmin ? filterMemberId ?? undefined : currentMember?._id,
+    startDate: format(startOfMonth(currentMonth), "yyyy-MM-dd"),
+    endDate: format(endOfMonth(currentMonth), "yyyy-MM-dd"),
   });
 
-  // Calculate month grid
-  const calendarDays = useMemo(() => {
-    const monthStart = startOfMonth(currentMonth);
-    const monthEnd = endOfMonth(currentMonth);
-    const calStart = startOfWeek(monthStart);
-    const calEnd = endOfWeek(monthEnd);
-    return eachDayOfInterval({ start: calStart, end: calEnd });
-  }, [currentMonth]);
+  // Calculate month grid — the visible grid spills into the neighbouring months
+  const calendarDays = useMemo(
+    () =>
+      eachDayOfInterval({
+        start: startOfWeek(startOfMonth(currentMonth)),
+        end: endOfWeek(endOfMonth(currentMonth)),
+      }),
+    [currentMonth]
+  );
 
   // Weekend set
   const weekendDays = useMemo(() => {
@@ -215,14 +257,7 @@ export function CalendarView({ tenantId }: { tenantId: any }) {
     return map;
   }, [requests]);
 
-  // Calculate max time-off count on any day this month (for indicator scaling)
-  const maxTimeOffCount = useMemo(() => {
-    let max = 0;
-    for (const count of timeOffByDate.values()) {
-      max = Math.max(max, count);
-    }
-    return max;
-  }, [timeOffByDate]);
+  const selectedIsWeekend = weekendDays.has(parseISO(selectedDate).getDay());
 
   const prevMonth = () => setCurrentMonth((m) => subMonths(m, 1));
   const nextMonth = () => setCurrentMonth((m) => addMonths(m, 1));
@@ -248,41 +283,39 @@ export function CalendarView({ tenantId }: { tenantId: any }) {
         <div>
           <h2 className="text-lg font-semibold">Calendar</h2>
           <p className="text-sm text-muted-foreground">
-            {format(currentMonth, "MMMM yyyy")}
+            {VIEW_TYPES.find((v) => v.id === viewType)?.hint}
           </p>
         </div>
         <button
           onClick={goToday}
-          className="px-3 py-1.5 rounded-lg text-sm font-medium text-primary hover:bg-primary/10 transition-colors"
+          className={cn(
+            "px-3 py-1.5 rounded-lg text-sm font-medium text-primary hover:bg-primary/10 transition-colors cursor-pointer",
+            focusRing
+          )}
         >
           Today
         </button>
       </div>
 
       {/* View type toggle */}
-      <div className="flex gap-2">
-        {([
-          { id: "attendance" as const, label: "Attendance", icon: CalendarDays },
-          { id: "holidays" as const, label: "Holidays", icon: Sun },
-          { id: "timeoff" as const, label: "Time Off", icon: Umbrella },
-        ]).map((v) => {
-          const Icon = v.icon;
-          return (
-            <button
-              key={v.id}
-              onClick={() => setViewType(v.id)}
-              className={cn(
-                "flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium transition-all",
-                viewType === v.id
-                  ? "bg-primary text-primary-foreground shadow-sm"
-                  : "bg-card border border-border text-muted-foreground hover:border-primary/30"
-              )}
-            >
-              <Icon className="w-3.5 h-3.5" />
-              {v.label}
-            </button>
-          );
-        })}
+      <div className="flex gap-2" role="group" aria-label="Calendar view">
+        {VIEW_TYPES.map(({ id, label, icon: Icon }) => (
+          <button
+            key={id}
+            onClick={() => setViewType(id)}
+            aria-pressed={viewType === id}
+            className={cn(
+              "flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium transition-all cursor-pointer",
+              focusRing,
+              viewType === id
+                ? "bg-primary text-primary-foreground shadow-sm"
+                : "bg-card border border-border text-muted-foreground hover:border-primary/30"
+            )}
+          >
+            <Icon className="w-3.5 h-3.5" />
+            {label}
+          </button>
+        ))}
       </div>
 
       {/* Member filter — shown in time-off view for admins */}
@@ -291,11 +324,14 @@ export function CalendarView({ tenantId }: { tenantId: any }) {
           <Users className="w-4 h-4 text-muted-foreground" />
           <select
             value={filterMemberId ?? ""}
-            onChange={(e) => setFilterMemberId(e.target.value || null)}
-            className="flex-1 px-3 py-2 rounded-xl bg-background border border-border text-sm focus:outline-none focus:ring-2 focus:ring-primary/40 transition-all"
+            onChange={(e) =>
+              setFilterMemberId((e.target.value as Id<"members">) || null)
+            }
+            aria-label="Filter time off by member"
+            className={cn(fieldInput, "flex-1")}
           >
             <option value="">All members</option>
-            {members.map((m: any) => (
+            {members.map((m) => (
               <option key={m._id} value={m._id}>
                 {m.name}
               </option>
@@ -308,37 +344,48 @@ export function CalendarView({ tenantId }: { tenantId: any }) {
       <div className="flex items-center justify-between p-1.5 rounded-xl bg-card border border-border">
         <button
           onClick={prevMonth}
-          className="p-2 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
+          className={iconButtonSm}
+          aria-label="Previous month"
         >
           <ChevronLeft className="w-4 h-4" />
         </button>
-        <span className="text-sm font-semibold">
+        <span className="text-sm font-semibold" aria-live="polite">
           {format(currentMonth, "MMMM yyyy")}
         </span>
         <button
           onClick={nextMonth}
-          className="p-2 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
+          className={iconButtonSm}
+          aria-label="Next month"
         >
           <ChevronRight className="w-4 h-4" />
         </button>
       </div>
 
-      {/* Legend */}
+      {/* Legend — only the markers the current view actually draws */}
       <div className="flex flex-wrap items-center gap-3 text-[0.65rem] text-muted-foreground">
-        <span className="flex items-center gap-1">
-          <span className="w-2 h-2 rounded bg-emerald-400" /> Present
-        </span>
-        <span className="flex items-center gap-1">
-          <span className="w-2 h-2 rounded bg-red-400" /> Absent
-        </span>
-        <span className="flex items-center gap-1">
-          <span className="w-2 h-2 rounded bg-amber-400" /> Late
-        </span>
-        <span className="flex items-center gap-1">
-          <span className="w-1.5 h-1.5 rounded-full bg-sky-500/70" /> Time Off
-        </span>
+        {viewType === "attendance" && (
+          <>
+            <span className="flex items-center gap-1">
+              <span className="w-2 h-2 rounded bg-emerald-400" /> Present
+            </span>
+            <span className="flex items-center gap-1">
+              <span className="w-2 h-2 rounded bg-amber-400" /> Late
+            </span>
+            <span className="flex items-center gap-1">
+              <span className="w-2 h-2 rounded bg-red-400" /> Absent
+            </span>
+          </>
+        )}
+        {viewType === "timeoff" && (
+          <span className="flex items-center gap-1">
+            <span className="w-1.5 h-1.5 rounded-full bg-sky-500/70" /> Approved time off
+          </span>
+        )}
         <span className="flex items-center gap-1">
           <span className="w-3 h-2 rounded bg-amber-200 dark:bg-amber-800/40" /> Holiday
+        </span>
+        <span className="flex items-center gap-1">
+          <span className="w-3 h-2 rounded bg-muted-foreground/25" /> Weekend
         </span>
       </div>
 
@@ -346,12 +393,12 @@ export function CalendarView({ tenantId }: { tenantId: any }) {
       <div className="rounded-2xl bg-card border border-border p-3">
         {/* Day headers */}
         <div className="grid grid-cols-7 gap-1 mb-2">
-          {dayLabels.map((label) => (
+          {dayLabels.map((label, i) => (
             <div
               key={label}
               className={cn(
                 "text-center text-[0.6rem] font-semibold uppercase text-muted-foreground/60 py-1",
-                weekendDays.has(dayLabels.indexOf(label)) && "text-muted-foreground/30"
+                weekendDays.has(i) && "text-muted-foreground/30"
               )}
             >
               {label}
@@ -369,21 +416,19 @@ export function CalendarView({ tenantId }: { tenantId: any }) {
             const timeOffCount = timeOffByDate.get(dateStr) ?? 0;
             const attSummary = attendanceByDate.get(dateStr) ?? { present: 0, absent: 0, late: 0, total: 0 };
 
-            // Only show holidays view highlights
-            const showHoliday = viewType === "holidays" && !!holiday;
-            const showTimeOff = viewType === "timeoff" && timeOffCount > 0;
-
             return (
               <DayCell
                 key={dateStr}
                 day={day}
-                dateStr={dateStr}
                 isCurrentMonth={isCurrentMonthFlag}
+                isSelected={dateStr === selectedDate}
                 isWeekend={isWeekend}
                 isHoliday={!!holiday}
                 holidayName={holiday?.name}
-                hasTimeOff={timeOffCount > 0}
-                maxTimeOff={Math.min(timeOffCount, 5)}
+                timeOffCount={timeOffCount}
+                showHolidayName={viewType === "holidays"}
+                showTimeOff={viewType === "timeoff"}
+                showAttendance={viewType === "attendance"}
                 attendanceSummary={attSummary}
                 onClick={() => setSelectedDate(dateStr)}
               />
@@ -396,19 +441,15 @@ export function CalendarView({ tenantId }: { tenantId: any }) {
       <div className="rounded-2xl bg-card border border-border p-4 space-y-3">
         <div className="flex items-center justify-between">
           <h3 className="text-sm font-semibold">
-            {selectedDate
-              ? format(parseISO(selectedDate), "EEEE, MMM d, yyyy")
-              : "Select a date"}
+            {format(parseISO(selectedDate), "EEEE, MMM d, yyyy")}
           </h3>
           <span className={cn(
             "text-xs font-medium px-2 py-0.5 rounded-full",
-            weekendDays.has(new Date(selectedDate + "T12:00:00").getDay())
+            selectedIsWeekend
               ? "bg-muted text-muted-foreground"
               : "bg-primary/10 text-primary"
           )}>
-            {weekendDays.has(new Date(selectedDate + "T12:00:00").getDay())
-              ? "Weekend"
-              : "Working Day"}
+            {selectedIsWeekend ? "Weekend" : "Working Day"}
           </span>
         </div>
 

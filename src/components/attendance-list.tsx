@@ -3,15 +3,48 @@
 import { useState, useMemo } from "react";
 import { useQuery, useMutation } from "convex/react";
 import { api } from "../../convex/_generated/api";
-import { cn } from "@/lib/utils";
+import type { Id } from "../../convex/_generated/dataModel";
+import { cn, iconButton, subtleButton } from "@/lib/utils";
 import { format, parseISO } from "date-fns";
 import { useAppStore } from "@/lib/store";
+import { ConfirmDialog } from "@/components/confirm-dialog";
 import { toast } from "sonner";
 import { Check, X, Clock, ArrowLeft, ArrowRight, Trash2, Sparkles, Loader2 } from "lucide-react";
 
-export function AttendanceList({ tenantId }: { tenantId: any }) {
+type Status = "present" | "absent" | "late";
+
+const STATUS_OPTIONS: {
+  value: Status;
+  label: string;
+  Icon: typeof Check;
+  active: string;
+  idle: string;
+}[] = [
+  {
+    value: "present",
+    label: "Present",
+    Icon: Check,
+    active: "bg-emerald-100 dark:bg-emerald-900/40 text-emerald-600 dark:text-emerald-400",
+    idle: "hover:text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-950/20",
+  },
+  {
+    value: "late",
+    label: "Late",
+    Icon: Clock,
+    active: "bg-amber-100 dark:bg-amber-900/40 text-amber-600 dark:text-amber-400",
+    idle: "hover:text-amber-600 hover:bg-amber-50 dark:hover:bg-amber-950/20",
+  },
+  {
+    value: "absent",
+    label: "Absent",
+    Icon: X,
+    active: "bg-red-100 dark:bg-red-900/40 text-red-600 dark:text-red-400",
+    idle: "hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/20",
+  },
+];
+
+export function AttendanceList({ tenantId }: { tenantId: Id<"tenants"> }) {
   const selectedDate = useAppStore((s) => s.selectedDate);
-  const setSelectedDate = useAppStore((s) => s.setSelectedDate);
   const prevDay = useAppStore((s) => s.prevDay);
   const nextDay = useAppStore((s) => s.nextDay);
   const goToday = useAppStore((s) => s.goToday);
@@ -30,28 +63,38 @@ export function AttendanceList({ tenantId }: { tenantId: any }) {
 
   const [markingAll, setMarkingAll] = useState(false);
   const [markingIds, setMarkingIds] = useState<Set<string>>(new Set());
+  const [pendingDelete, setPendingDelete] = useState<{
+    id: Id<"attendance">;
+    memberName: string;
+  } | null>(null);
 
-  const isToday = selectedDate === format(new Date(), "yyyy-MM-dd");
-  const isFuture = selectedDate > format(new Date(), "yyyy-MM-dd");
+  const today = format(new Date(), "yyyy-MM-dd");
+  const isToday = selectedDate === today;
+  const isFuture = selectedDate > today;
   const dayName = format(parseISO(selectedDate), "EEEE");
 
-  // Build lookup: memberId -> status
+  // Members this view is responsible for: everyone for admins, just you otherwise.
+  const visibleMembers = useMemo(
+    () =>
+      (members ?? []).filter(
+        (m) => isAdminUser || m._id === currentMember?._id
+      ),
+    [members, isAdminUser, currentMember?._id]
+  );
+
+  // Build lookup: memberId -> record
   const attendanceMap = useMemo(() => {
-    const map = new Map<string, string>();
-    if (attendance) {
-      for (const r of attendance) {
-        map.set(r.memberId, r.status);
-      }
+    const map = new Map<string, { _id: Id<"attendance">; status: Status }>();
+    for (const r of attendance ?? []) {
+      map.set(r.memberId, { _id: r._id, status: r.status });
     }
     return map;
   }, [attendance]);
 
-  // Only show today and past dates
-  const canMark =
-    selectedDate <= format(new Date(), "yyyy-MM-dd") &&
-    selectedDate >= "2020-01-01";
+  // Only today and past dates can be marked
+  const canMark = selectedDate <= today && selectedDate >= "2020-01-01";
 
-  async function handleMark(memberId: any, status: "present" | "absent" | "late") {
+  async function handleMark(memberId: Id<"members">, status: Status) {
     setMarkingIds((prev) => new Set(prev).add(memberId));
     try {
       await markAttendance({ tenantId, memberId, date: selectedDate, status });
@@ -67,7 +110,7 @@ export function AttendanceList({ tenantId }: { tenantId: any }) {
   }
 
   async function handleMarkAll() {
-    if (!members) return;
+    if (!members?.length) return;
     setMarkingAll(true);
     try {
       await markAllPresent({
@@ -83,9 +126,12 @@ export function AttendanceList({ tenantId }: { tenantId: any }) {
     }
   }
 
-  async function handleDeleteAttendance(recordId: string, memberName: string) {
+  async function handleDeleteAttendance() {
+    if (!pendingDelete) return;
+    const { id, memberName } = pendingDelete;
+    setPendingDelete(null);
     try {
-      await deleteRecord({ id: recordId as any });
+      await deleteRecord({ id });
       toast.success(`Removed attendance for ${memberName}`);
     } catch {
       toast.error("Failed to delete record");
@@ -96,10 +142,7 @@ export function AttendanceList({ tenantId }: { tenantId: any }) {
     <div className="space-y-4">
       {/* Date Navigator */}
       <div className="flex items-center justify-between rounded-2xl bg-card border border-border p-3">
-        <button
-          onClick={prevDay}
-          className="w-9 h-9 rounded-xl flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted/60 transition-all cursor-pointer"
-        >
+        <button onClick={prevDay} className={iconButton} aria-label="Previous day">
           <ArrowLeft className="w-4 h-4" />
         </button>
         <div className="text-center">
@@ -119,22 +162,21 @@ export function AttendanceList({ tenantId }: { tenantId: any }) {
         <button
           onClick={nextDay}
           disabled={isToday}
-          className="w-9 h-9 rounded-xl flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted/60 transition-all disabled:opacity-30 cursor-pointer"
+          className={iconButton}
+          aria-label="Next day"
         >
           <ArrowRight className="w-4 h-4" />
         </button>
       </div>
 
       {/* Actions */}
-      {canMark && members && members.length > 0 && (
+      {canMark && visibleMembers.length > 0 && (
         <div className="flex gap-2">
           <button
             onClick={goToday}
             className={cn(
-              "px-3 py-1.5 rounded-xl text-xs font-medium transition-all cursor-pointer",
-              isToday
-                ? "bg-primary/10 text-primary"
-                : "bg-card border border-border text-muted-foreground hover:text-foreground"
+              subtleButton,
+              isToday && "bg-primary/10 text-primary border-transparent"
             )}
           >
             Today
@@ -143,7 +185,7 @@ export function AttendanceList({ tenantId }: { tenantId: any }) {
             <button
               onClick={handleMarkAll}
               disabled={markingAll}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-card border border-border text-xs font-medium text-muted-foreground hover:text-foreground transition-all disabled:opacity-50 cursor-pointer"
+              className={subtleButton}
             >
               {markingAll ? (
                 <Loader2 className="w-3 h-3 animate-spin" />
@@ -176,18 +218,19 @@ export function AttendanceList({ tenantId }: { tenantId: any }) {
             />
           ))}
         </div>
-      ) : members.length === 0 ? (
+      ) : visibleMembers.length === 0 ? (
         <div className="p-8 rounded-2xl bg-card border border-border text-center">
           <p className="text-sm text-muted-foreground">
-            No team members yet. Add some in the Team tab.
+            {isAdminUser
+              ? "No team members yet. Add some in the Team tab."
+              : "Your account isn't linked to this team yet."}
           </p>
         </div>
       ) : (
         <div className="space-y-2">
-          {members
-            .filter((m: any) => isAdminUser || m._id === currentMember?._id)
-            .map((member) => {
-            const currentStatus = attendanceMap.get(member._id);
+          {visibleMembers.map((member) => {
+            const record = attendanceMap.get(member._id);
+            const currentStatus = record?.status;
             const isLoading = markingIds.has(member._id);
             return (
               <div
@@ -211,59 +254,44 @@ export function AttendanceList({ tenantId }: { tenantId: any }) {
 
                 {/* Status buttons (only if can mark) */}
                 {canMark && (
-                  <div className="flex items-center gap-1.5 flex-shrink-0">
-                    <button
-                      onClick={() => handleMark(member._id, "present")}
-                      disabled={isLoading}
-                      className={cn(
-                        "w-9 h-9 rounded-xl flex items-center justify-center transition-all cursor-pointer disabled:opacity-50",
-                        currentStatus === "present"
-                          ? "bg-emerald-100 dark:bg-emerald-900/40 text-emerald-600 dark:text-emerald-400"
-                          : "text-muted-foreground hover:text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-950/20"
-                      )}
-                      title="Present"
-                    >
-                      <Check className="w-4 h-4" />
-                    </button>
-                    <button
-                      onClick={() => handleMark(member._id, "late")}
-                      disabled={isLoading}
-                      className={cn(
-                        "w-9 h-9 rounded-xl flex items-center justify-center transition-all cursor-pointer disabled:opacity-50",
-                        currentStatus === "late"
-                          ? "bg-amber-100 dark:bg-amber-900/40 text-amber-600 dark:text-amber-400"
-                          : "text-muted-foreground hover:text-amber-600 hover:bg-amber-50 dark:hover:bg-amber-950/20"
-                      )}
-                      title="Late"
-                    >
-                      <Clock className="w-4 h-4" />
-                    </button>
-                    <button
-                      onClick={() => handleMark(member._id, "absent")}
-                      disabled={isLoading}
-                      className={cn(
-                        "w-9 h-9 rounded-xl flex items-center justify-center transition-all cursor-pointer disabled:opacity-50",
-                        currentStatus === "absent"
-                          ? "bg-red-100 dark:bg-red-900/40 text-red-600 dark:text-red-400"
-                          : "text-muted-foreground hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/20"
-                      )}
-                      title="Absent"
-                    >
-                      <X className="w-4 h-4" />
-                    </button>
+                  <div
+                    className="flex items-center gap-1.5 shrink-0"
+                    role="group"
+                    aria-label={`Attendance for ${member.name}`}
+                  >
+                    {STATUS_OPTIONS.map(({ value, label, Icon, active, idle }) => (
+                      <button
+                        key={value}
+                        onClick={() => handleMark(member._id, value)}
+                        disabled={isLoading}
+                        className={cn(
+                          iconButton,
+                          currentStatus === value ? active : idle
+                        )}
+                        title={label}
+                        aria-label={`Mark ${member.name} ${label.toLowerCase()}`}
+                        aria-pressed={currentStatus === value}
+                      >
+                        <Icon className="w-4 h-4" />
+                      </button>
+                    ))}
 
                     {/* Admin delete */}
-                    {isAdminUser && currentStatus && (
+                    {isAdminUser && record && (
                       <button
                         onClick={() =>
-                          handleDeleteAttendance(
-                            attendance?.find((r) => r.memberId === member._id)?._id ?? "",
-                            member.name
-                          )
+                          setPendingDelete({
+                            id: record._id,
+                            memberName: member.name,
+                          })
                         }
                         disabled={isLoading}
-                        className="w-9 h-9 rounded-xl flex items-center justify-center text-muted-foreground hover:text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/20 transition-all cursor-pointer disabled:opacity-50"
-                        title="Delete attendance record"
+                        className={cn(
+                          iconButton,
+                          "hover:text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/20"
+                        )}
+                        title="Clear attendance record"
+                        aria-label={`Clear attendance record for ${member.name}`}
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
@@ -276,27 +304,38 @@ export function AttendanceList({ tenantId }: { tenantId: any }) {
         </div>
       )}
 
-      {/* Summary */}
-      {attendance && members && (
+      {/* Summary — counted over the members this view actually shows, so a
+          non-admin sees "1 / 1 marked" rather than "1 / 12". */}
+      {attendance && visibleMembers.length > 0 && (
         <div className="flex items-center justify-around p-3 rounded-2xl bg-card border border-border text-xs text-muted-foreground">
-          <span className="flex items-center gap-1">
-            <Check className="w-3 h-3 text-emerald-500" />{" "}
-            {attendance.filter((r) => r.status === "present").length}
-          </span>
-          <span className="flex items-center gap-1">
-            <Clock className="w-3 h-3 text-amber-500" />{" "}
-            {attendance.filter((r) => r.status === "late").length}
-          </span>
-          <span className="flex items-center gap-1">
-            <X className="w-3 h-3 text-red-500" />{" "}
-            {attendance.filter((r) => r.status === "absent").length}
-          </span>
+          {STATUS_OPTIONS.map(({ value, label, Icon }) => (
+            <span key={value} className="flex items-center gap-1" title={label}>
+              <Icon
+                className={cn(
+                  "w-3 h-3",
+                  value === "present" && "text-emerald-500",
+                  value === "late" && "text-amber-500",
+                  value === "absent" && "text-red-500"
+                )}
+              />{" "}
+              {attendance.filter((r) => r.status === value).length}
+            </span>
+          ))}
           <span className="text-muted-foreground/50">|</span>
           <span>
-            {attendance.length} / {members.length} marked
+            {attendanceMap.size} / {visibleMembers.length} marked
           </span>
         </div>
       )}
+
+      <ConfirmDialog
+        open={pendingDelete !== null}
+        onOpenChange={(open) => !open && setPendingDelete(null)}
+        title="Clear attendance record?"
+        description={`${pendingDelete?.memberName ?? "This member"} will go back to "Not marked" for ${format(parseISO(selectedDate), "MMM d, yyyy")}.`}
+        confirmLabel="Clear"
+        onConfirm={handleDeleteAttendance}
+      />
     </div>
   );
 }

@@ -3,6 +3,7 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import { format } from "date-fns";
+import type { Id } from "../../convex/_generated/dataModel";
 
 /* ─── Types ─── */
 export type Status = "present" | "absent" | "late";
@@ -16,13 +17,13 @@ export type Page =
   | "settings";
 
 export interface TenantInfo {
-  _id: string;
+  _id: Id<"tenants">;
   name: string;
   slug: string;
 }
 
 export interface MemberInfo {
-  _id: string;
+  _id: Id<"members">;
   name: string;
   role: "admin" | "member";
   department?: string;
@@ -103,7 +104,7 @@ export const useAppStore = create<AppState>()(
 );
 
 /* ─── Helpers ─── */
-export function isAdmin(): boolean {
-  const member = useAppStore.getState().currentMember;
-  return member?.role === "admin";
+/** Reactive admin check — re-renders when the signed-in member changes. */
+export function useIsAdmin(): boolean {
+  return useAppStore((s) => s.currentMember?.role === "admin");
 }

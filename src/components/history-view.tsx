@@ -3,7 +3,8 @@
 import { useState, useMemo } from "react";
 import { useQuery } from "convex/react";
 import { api } from "../../convex/_generated/api";
-import { cn } from "@/lib/utils";
+import type { Id } from "../../convex/_generated/dataModel";
+import { cn, focusRing, iconButtonSm, subtleButton } from "@/lib/utils";
 import { useAppStore } from "@/lib/store";
 import {
   format,
@@ -26,15 +27,18 @@ import {
 
 type ViewMode = "day" | "week" | "month";
 
-export function HistoryView({ tenantId }: { tenantId: any }) {
+const FILTER_SELECT = cn(
+  "px-2.5 py-1.5 rounded-xl bg-card border border-border text-xs cursor-pointer",
+  "focus:outline-none focus:ring-2 focus:ring-primary/40"
+);
+
+export function HistoryView({ tenantId }: { tenantId: Id<"tenants"> }) {
   const currentMember = useAppStore((s) => s.currentMember);
   const isAdminUser = currentMember?.role === "admin";
 
   const [viewMode, setViewMode] = useState<ViewMode>("week");
   const [viewDate, setViewDate] = useState(new Date());
-  const [memberFilter, setMemberFilter] = useState<string>(
-    isAdminUser ? "all" : (currentMember?._id ?? "all")
-  );
+  const [memberFilter, setMemberFilter] = useState<string>("all");
   const [statusFilter, setStatusFilter] = useState<string>("all");
 
   const members = useQuery(api.members.getMembers, { tenantId });
@@ -42,6 +46,13 @@ export function HistoryView({ tenantId }: { tenantId: any }) {
     tenantId,
     memberId: isAdminUser ? undefined : currentMember?._id,
   });
+
+  // Non-admins only get their own records back, so only render their own row.
+  const visibleMembers = useMemo(
+    () =>
+      (members ?? []).filter((m) => isAdminUser || m._id === currentMember?._id),
+    [members, isAdminUser, currentMember?._id]
+  );
 
   // Compute date range based on view mode
   const { startDate, endDate, dateRange } = useMemo(() => {
@@ -90,6 +101,7 @@ export function HistoryView({ tenantId }: { tenantId: any }) {
   }, [records]);
 
   const dateStrs = dateRange.map((d) => format(d, "yyyy-MM-dd"));
+  const todayStr = format(new Date(), "yyyy-MM-dd");
 
   function navigate(delta: number) {
     const d = new Date(viewDate);
@@ -105,6 +117,8 @@ export function HistoryView({ tenantId }: { tenantId: any }) {
 
   function exportCSV() {
     if (!members || !records.length) return;
+    // Escape embedded quotes so a name like `O"Brien` can't break the column layout.
+    const cell = (value: string) => `"${value.replace(/"/g, '""')}"`;
     const header = [
       "Date",
       "Member",
@@ -124,11 +138,13 @@ export function HistoryView({ tenantId }: { tenantId: any }) {
           r.status,
           new Date(r.updatedAt).toLocaleString(),
         ]
-          .map((v) => `"${v}"`)
+          .map(cell)
           .join(",");
       })
       .join("\n");
-    const blob = new Blob([header + "\n" + rows], { type: "text/csv" });
+    const blob = new Blob([header + "\n" + rows], {
+      type: "text/csv;charset=utf-8",
+    });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
@@ -178,7 +194,8 @@ export function HistoryView({ tenantId }: { tenantId: any }) {
         {records.length > 0 && (
           <button
             onClick={exportCSV}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-card border border-border text-xs font-medium text-muted-foreground hover:text-foreground transition-all cursor-pointer"
+            className={subtleButton}
+            aria-label="Export this range to CSV"
           >
             <Download className="w-3.5 h-3.5" />
             CSV
@@ -191,16 +208,24 @@ export function HistoryView({ tenantId }: { tenantId: any }) {
         <div className="flex items-center gap-1">
           <button
             onClick={() => navigate(-1)}
-            className="w-8 h-8 rounded-xl flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted/60 transition-all cursor-pointer"
+            className={iconButtonSm}
+            aria-label={`Previous ${viewMode}`}
           >
             <ChevronLeft className="w-4 h-4" />
           </button>
-          <button onClick={goToday} className="px-2 py-1 rounded-lg text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-muted/60 transition-all cursor-pointer">
+          <button
+            onClick={goToday}
+            className={cn(
+              "px-2 py-1 rounded-lg text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-muted/60 transition-all cursor-pointer",
+              focusRing
+            )}
+          >
             Today
           </button>
           <button
             onClick={() => navigate(1)}
-            className="w-8 h-8 rounded-xl flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted/60 transition-all cursor-pointer"
+            className={iconButtonSm}
+            aria-label={`Next ${viewMode}`}
           >
             <ChevronRight className="w-4 h-4" />
           </button>
@@ -210,8 +235,10 @@ export function HistoryView({ tenantId }: { tenantId: any }) {
             <button
               key={vm}
               onClick={() => setViewMode(vm)}
+              aria-pressed={viewMode === vm}
               className={cn(
                 "px-2.5 py-1 rounded-lg text-xs font-medium transition-all cursor-pointer",
+                focusRing,
                 viewMode === vm
                   ? "bg-primary text-primary-foreground"
                   : "text-muted-foreground hover:text-foreground"
@@ -228,12 +255,13 @@ export function HistoryView({ tenantId }: { tenantId: any }) {
 
       {/* Filters */}
       <div className="flex items-center gap-2 flex-wrap">
-        <Filter className="w-3.5 h-3.5 text-muted-foreground" />
+        <Filter className="w-3.5 h-3.5 text-muted-foreground" aria-hidden />
         {isAdminUser && (
           <select
             value={memberFilter}
             onChange={(e) => setMemberFilter(e.target.value)}
-            className="px-2.5 py-1.5 rounded-xl bg-card border border-border text-xs focus:outline-none focus:ring-2 focus:ring-primary/40 cursor-pointer"
+            aria-label="Filter by member"
+            className={FILTER_SELECT}
           >
             <option value="all">All Members</option>
             {members?.map((m) => (
@@ -246,7 +274,8 @@ export function HistoryView({ tenantId }: { tenantId: any }) {
         <select
           value={statusFilter}
           onChange={(e) => setStatusFilter(e.target.value)}
-          className="px-2.5 py-1.5 rounded-xl bg-card border border-border text-xs focus:outline-none focus:ring-2 focus:ring-primary/40 cursor-pointer"
+          aria-label="Filter by status"
+          className={FILTER_SELECT}
         >
           <option value="all">All Status</option>
           <option value="present">Present</option>
@@ -286,10 +315,10 @@ export function HistoryView({ tenantId }: { tenantId: any }) {
               {dateStrs.map((ds) => (
                 <th
                   key={ds}
+                  scope="col"
                   className={cn(
-                    "p-2.5 text-center font-medium text-muted-foreground min-w-[2.5rem]",
-                    ds === format(new Date(), "yyyy-MM-dd") &&
-                      "text-primary"
+                    "p-2.5 text-center font-medium text-muted-foreground min-w-10",
+                    ds === todayStr && "text-primary"
                   )}
                 >
                   <span className="block">{format(parseISO(ds), "E")}</span>
@@ -305,14 +334,14 @@ export function HistoryView({ tenantId }: { tenantId: any }) {
                   Loading...
                 </td>
               </tr>
-            ) : members.length === 0 ? (
+            ) : visibleMembers.length === 0 ? (
               <tr>
                 <td colSpan={dateStrs.length + 1} className="p-8 text-center text-muted-foreground">
                   No team members found.
                 </td>
               </tr>
             ) : (
-              members.map((member) => {
+              visibleMembers.map((member) => {
                 const memberRecords = matrix.get(member._id);
                 return (
                   <tr
@@ -321,12 +350,10 @@ export function HistoryView({ tenantId }: { tenantId: any }) {
                   >
                     <td className="p-2.5 font-medium sticky left-0 bg-background z-10">
                       <div className="flex items-center gap-2">
-                        <span className="w-6 h-6 rounded-full bg-primary/10 flex items-center justify-center text-[10px] font-bold text-primary flex-shrink-0">
-                          {member.name.charAt(0)}
+                        <span className="w-6 h-6 rounded-full bg-primary/10 flex items-center justify-center text-[10px] font-bold text-primary shrink-0">
+                          {member.name.charAt(0).toUpperCase()}
                         </span>
-                        <span className="truncate max-w-[120px]">
-                          {member.name}
-                        </span>
+                        <span className="truncate max-w-30">{member.name}</span>
                       </div>
                     </td>
                     {dateStrs.map((ds) => {
@@ -336,16 +363,21 @@ export function HistoryView({ tenantId }: { tenantId: any }) {
                           key={ds}
                           className={cn(
                             "p-2 text-center",
-                            ds === format(new Date(), "yyyy-MM-dd") &&
-                              "bg-primary/[0.03]"
+                            ds === todayStr && "bg-primary/3"
                           )}
                         >
                           {status ? (
-                            <span className="flex justify-center">
+                            <span
+                              className="flex justify-center"
+                              title={`${member.name} — ${status} on ${ds}`}
+                            >
                               {statusIcon(status)}
                             </span>
                           ) : (
-                            <span className="text-muted-foreground/30">
+                            <span
+                              className="text-muted-foreground/30"
+                              aria-label="No record"
+                            >
                               &ndash;
                             </span>
                           )}
